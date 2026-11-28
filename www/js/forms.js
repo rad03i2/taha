@@ -9,14 +9,21 @@ import { sfx, haptic, GROUPS } from './fx.js';
 import { PERMS } from './perms.js';
 import { startWatch, stopWatch, askPowerOnce, power } from './push.js';
 import { checkUpdate, downloadAndInstall, install, currentBuild } from './update.js';
-import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest } from './print.js';
+import { zoomBy, fitView } from './table.js';
+import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt } from './print.js';
 const printExtra = (rid) => (rid ? { label: 'طباعة', ic: 'printer', fn: () => printReceipt(rid) } : undefined);
 
 const allCabinets = () => {
   const out = [];
-  for (const g of S.generators()) for (const p of S.phasesOf(g.id)) for (const c of S.cabinetsOf(p.id)) out.push({ g, p, c });
+  for (const g of S.generators()) for (const p of S.phasesOf(g.id)) {
+    for (const c of S.cabinetsOf(p.id)) out.push({ g, p, c });
+    // المشترك قد يكون داخل الفيز دون كابينة: خيار جاهز لكل فيز (تُنشأ كابينة «خارج الكابينات» عند أول استعمال)
+    if (!S.cabinetsOf(p.id).some((c) => c.loose)) out.push({ g, p, c: { id: `loose:${p.id}`, name: 'بدون كابينة (داخل الفيز)' } });
+  }
   return out;
 };
+const cabPhase = (id) => (String(id || '').startsWith('loose:') ? String(id).slice(6) : S.ix().cab.get(id)?.phaseId);
+const realCab = (id) => (String(id || '').startsWith('loose:') ? S.ix().cab.get(`loose-${String(id).slice(6)}`)?.id : id);
 const menuItem = (ic, t, act, data = '', danger = false) => `<button class="menu-i ${danger ? 'danger' : ''}" data-act="${act}" data-close="1" ${data}>${icon(ic)}<span>${t}</span></button>`;
 const menuSheet = (title, items) => openSheet(`<h3 class="sh-title">${esc(title)}</h3><div class="menu">${items.join('')}</div>`);
 
@@ -45,7 +52,7 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
   const cabs = allCabinets();
   if (needCab && !cabs.length) { toast('أنشئ كابينة أولًا'); return; }
   const cabId = cabinetId || cabs[0]?.c.id;
-  const phaseId = I.cab.get(cabId)?.phaseId;
+  const phaseId = cabPhase(cabId);
   const showNo = !sub && !conn;
   const title = sub ? 'تعديل المشترك' : conn ? `شريك على الجوزة ${conn.no}` : 'مشترك جديد';
   const w = openSheet(`<form data-form="sub" data-sub="${subId || ''}" data-conn="${connectionId || ''}" data-cab="${cabId || ''}">
@@ -58,6 +65,7 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
     </div>
     ${showNo ? `<p class="hint good" id="no-hint" hidden></p><label class="field"><span>الهاتف (اختياري)</span><input name="phone" inputmode="tel" autocomplete="off"></label>` : ''}
     <details class="adv"><summary>${icon('calendar')}الحساب يبدأ من</summary>${monthSel(sub?.startYM || ymNow())}<p class="hint">الأشهر قبل هذا التاريخ لا تُحسب ديونًا. للمشترك القديم اختر شهر بدء الدفتر.</p></details>
+    ${!sub && S.generators().some((g) => S.priceFor(ymNow(), g.id) > 0) ? `<label class="permrow" style="border-top:0"><input type="checkbox" name="prepay" checked><span class="sw"></span><div class="grow"><b>الشهر الأول مدفوع مقدّمًا</b><small>يُسجَّل الآن استلام شهر ${esc(ymLabel(ymNow()))}، ثم يبدأ التسديد في الأول من كل شهر</small></div></label>` : ''}
     <button class="btn primary block lg" type="submit">${sub ? 'حفظ التعديلات' : 'إضافة'}</button>
   </form>`, {
     onMount: (el) => {
@@ -65,14 +73,14 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
       const noEl = form.elements.no; const hint = el.querySelector('#no-hint'); const cabSel = form.elements.cab;
       const check = () => {
         if (!noEl) return;
-        const cid = cabSel ? cabSel.value : form.dataset.cab;
+        const cid = realCab(cabSel ? cabSel.value : form.dataset.cab);
         const n = parseInt(normDigits(noEl.value), 10);
         const ex = S.connsOf(cid).find((c) => c.no === n);
         const subsOn = ex ? S.subsOfConn(ex.id) : [];
         hint.hidden = !ex;
         hint.textContent = ex ? `الجوزة ${n} موجودة (${subsOn.map((s) => s.name).join('، ')}) — سيُضاف كشريك على نفس الجوزة.` : '';
       };
-      if (cabSel) cabSel.addEventListener('change', () => { noEl.value = S.nextNo(S.ix().cab.get(cabSel.value).phaseId); check(); });
+      if (cabSel) cabSel.addEventListener('change', () => { noEl.value = S.nextNo(cabPhase(cabSel.value)); check(); });
       if (noEl) noEl.addEventListener('input', check);
     },
   });
@@ -89,15 +97,21 @@ forms.sub = (fd, form) => {
   const phone = (fd.get('phone') || '').trim();
   const subId = form.dataset.sub; const connId = form.dataset.conn;
   if (subId) {
+    const old = S.ix().sub.get(subId); const from = old ? old.amps : amps;
     S.upd('subscribers', subId, { name, amps, phone, startYM });
+    if (from !== amps) S.addAmpsNote({ subId, from, to: amps, auto: true }); // تعلية/توطية تُحفظ تلقائيًا في الملاحظات الخاصة
     S.logAct(`تعديل مشترك: ${name}`, subId, 'sub');
     toast('تم الحفظ');
   } else {
-    const cabinetId = fd.get('cab') || form.dataset.cab;
+    const raw = fd.get('cab') || form.dataset.cab;
+    const cabinetId = String(raw).startsWith('loose:') ? S.looseCabinet(String(raw).slice(6)).id : raw;
     const no = parseInt(normDigits(fd.get('no') || ''), 10) || undefined;
     const ex = connId ? null : S.connsOf(cabinetId).find((c) => c.no === no);
-    S.addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId: connId || ex?.id, no });
-    toast(connId || ex ? 'أُضيف الشريك على نفس الجوزة' : 'تمت إضافة المشترك');
+    const sub = S.addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId: connId || ex?.id, no });
+    // الشهر الأول مدفوع مقدّمًا: نسجّل استلامه الآن (الشهر الحالي فقط)
+    let rid;
+    if (fd.get('prepay') !== null && startYM === ymNow() && S.dueOf(sub) > 0) { const prev = S.payMonths(sub.id, [startYM]); rid = prev && prev.__receipt; }
+    toast(`${connId || ex ? 'أُضيف الشريك على نفس الجوزة' : 'تمت إضافة المشترك'}${rid ? ' واستُلم الشهر الأول' : ''}`, rid ? { extra: printExtra(rid) } : {});
   }
   closeSheet();
 };
@@ -305,15 +319,14 @@ forms.conn = (fd, form) => {
 };
 /* ───────── التسعيرات ───────── */
 export function priceSheet(ym) {
-  const own = S.priceOwn(ym); const cur = S.priceFor(ym);
+  const own = S.priceOwn(ym); const cur = S.priceFor(ym); const prevP = S.priceFor(ymAdd(ym, -1));
   const gens = S.generators();
-  const r = S.priceRecFor(ym);
   const w = openSheet(`<form data-form="price" data-ym="${ym}">
     <h3 class="sh-title">تسعيرة ${esc(ymLabel(ym))}</h3>
-    <label class="field"><span>سعر الأمبير الواحد (${CUR})</span><input name="price" inputmode="decimal" value="${cur > 0 ? cur : ''}" placeholder="مثال: 9000" autocomplete="off" autofocus required></label>
+    <label class="field"><span>سعر الأمبير الواحد (${CUR})</span><input name="price" inputmode="decimal" value="${cur > 0 ? cur : ''}" placeholder="${prevP > 0 ? `الشهر السابق: ${fmtNum(prevP)}` : 'مثال: 9000'}" autocomplete="off" autofocus required></label>
     ${gens.length > 1 ? `<details class="adv"><summary>${icon('gen')}سعر خاص لمولدة معينة (اختياري)</summary>
       ${gens.map((g) => `<label class="field"><span>${esc(g.name)}</span><input name="g_${g.id}" inputmode="decimal" value="${own?.byGen?.[g.id] > 0 ? own.byGen[g.id] : ''}" placeholder="اتركه فارغًا لاستعمال السعر العام" autocomplete="off"></label>`).join('')}</details>` : ''}
-    <p class="hint">${own ? 'هذا الشهر له تسعيرة محددة.' : r ? `هذا الشهر يرث سعر ${esc(ymLabel(r.ym))} حاليًا.` : 'لا توجد تسعيرة سابقة.'} الأشهر التالية غير المحددة تأخذ هذا السعر تلقائيًا. التسديدات المسجّلة سابقًا لا تتغير.</p>
+    <p class="hint">كل شهر يُحدَّد سعره يدويًا ولا يرث من غيره. التسديدات المسجّلة سابقًا لا تتغير.</p>
     <button class="btn primary block lg" type="submit">${icon('check')}حفظ التسعيرة</button>
     ${own ? `<button class="btn danger-ghost block" type="button" data-act="price-clear" data-ym="${ym}" data-close="1">إزالة التحديد (يرجع للموروث)</button>` : ''}
   </form>`);
@@ -343,6 +356,7 @@ export function holdDone({ id, ym, cancel }) {
   } else {
     const prev = S.payMonths(id, [ym]);
     toast(`تم تسديد ${ymLabel(ym)} — ${s.name}`, { undo: () => S.restoreRecords(prev), quiet: true, extra: printExtra(prev.__receipt) });
+    autoPrintReceipt(prev.__receipt); // يُطبع الوصل فورًا إن كانت الطابعة محددة
   }
 }
 
@@ -385,6 +399,65 @@ export function updateSheet(u) {
       fin(r);
     } catch (e) { go.disabled = false; txt.textContent = 'تعذّر التنزيل. تحقق من الاتصال وأعد المحاولة.'; }
   };
+}
+
+/* ───────── ملاحظة خاصة (تعلية / توطية) ───────── */
+export function specialSheet() {
+  const w = openSheet(`<form data-form="special">
+    <h3 class="sh-title">ملاحظة خاصة: تعلية أو توطية</h3>
+    <div class="field"><span>المشترك</span><button type="button" class="pick" data-pick>${icon('link')}<b id="sp-t">اضغط لاختيار المشترك</b></button><input type="hidden" name="subId"></div>
+    <div class="field"><span>الأمبيرات المطلوبة (الحالية <b id="sp-cur">—</b>)</span><div class="stepper"><button type="button" data-step="-1" aria-label="أنقص">−</button><input name="amps" inputmode="decimal" value="" placeholder="0"><button type="button" data-step="1" aria-label="زِد">+</button></div></div>
+    <p class="hint" id="sp-d" hidden></p>
+    <label class="field"><span>ملاحظة (اختيارية)</span><textarea name="text" rows="2" placeholder="مثال: طلب التقليل لأنه سافر"></textarea></label>
+    <label class="permrow" style="border-top:0"><input type="checkbox" name="apply"><span class="sw"></span><div class="grow"><b>تطبيق الأمبيرات الجديدة على المشترك الآن</b><small>اتركه موقوفًا إن كان الطلب لم يُنفَّذ بعد</small></div></label>
+    <button class="btn primary block lg" type="submit">حفظ الملاحظة</button></form>`, {
+    onMount: (el) => {
+      const form = el.querySelector('form'); const amp = form.elements.amps; const d = el.querySelector('#sp-d');
+      const show = () => {
+        const s = S.ix().sub.get(form.elements.subId.value); const to = parseNum(amp.value);
+        if (!s || !(to > 0) || to === s.amps) { d.hidden = true; return; }
+        d.hidden = false; d.textContent = `${to > s.amps ? 'تعلية' : 'توطية'}: من ${fmtNum(s.amps)} إلى ${fmtNum(to)} (${to > s.amps ? '+' : '−'}${fmtNum(Math.abs(to - s.amps))} أمبير)`;
+      };
+      el.querySelector('[data-pick]').onclick = () => pickSubscriber((sub) => {
+        form.elements.subId.value = sub.id; el.querySelector('#sp-t').textContent = sub.name; el.querySelector('#sp-cur').textContent = fmtNum(sub.amps);
+        amp.value = sub.amps; show();
+      });
+      form.addEventListener('click', (e) => { if (e.target.closest('[data-step]')) setTimeout(show, 0); });
+      amp.addEventListener('input', show);
+    },
+  });
+  return w;
+}
+forms.special = (fd) => {
+  const subId = fd.get('subId'); const s = S.ix().sub.get(subId);
+  if (!s) return toast('اختر المشترك');
+  const to = parseNum(fd.get('amps')); const text = (fd.get('text') || '').trim();
+  if (!(to > 0)) return toast('اكتب الأمبيرات المطلوبة');
+  if (to === s.amps) return toast('الأمبيرات مساوية للحالية');
+  if (fd.get('apply') !== null) S.setAmps(subId, to, text); else S.addAmpsNote({ subId, from: s.amps, to, text, auto: false });
+  closeSheet(); toast('تم الحفظ في الملاحظات الخاصة');
+};
+
+/* ───────── جدول المشتركين: تعديل ───────── */
+function monthSheet(sub, ym) {
+  const k = S.monthState(sub, ym); const { y, m } = ymParse(ym);
+  if (k === 'before') return toast('هذا الشهر قبل بداية حساب المشترك');
+  const d = `data-id="${sub.id}" data-ym="${ym}"`; const items = [];
+  if (k !== 'paid') items.push(menuItem('check', k === 'partial' ? `إكمال التسديد (متبقي ${fmtNum(S.remainOf(sub, ym))})` : 'تسديد كامل', 'tbl-pay', d));
+  items.push(menuItem('wallet', 'تسديد مبلغ جزئي أو مختلف', 'tbl-partial', d));
+  if (k === 'paid' || k === 'partial') items.push(menuItem('undo', 'إلغاء التسديد', 'tbl-cancel', d, true));
+  menuSheet(`${sub.name} — ${y} / شهر ${m}`, items);
+}
+export function tableTap({ sub, col, m }) {
+  const edit = ui.tblEdit;
+  if (col === 'no' || (col === 'name' && !edit)) return nav.go(`/sub/${sub.id}`);
+  if (!edit) return;
+  if (col === 'name') { if (SY.can('subs')) subSheet({ subId: sub.id }); else toast('ليست لديك صلاحية التعديل'); return; }
+  if (col === 'amps') {
+    if (!SY.can('subs')) return toast('ليست لديك صلاحية التعديل');
+    return promptSheet({ title: `أمبيرات ${sub.name}`, label: 'عدد الأمبيرات', mode: 'decimal', value: sub.amps, hint: 'أي تغيير يُحفظ تلقائيًا في «الملاحظات الخاصة» كتعلية أو توطية.', onSave: (v) => { const n = parseNum(v); if (!(n > 0)) { toast('اكتب رقمًا صحيحًا'); return false; } if (S.setAmps(sub.id, n)) toast('تم تغيير الأمبيرات'); } });
+  }
+  if (col === 'month') { if (!SY.can('pay')) return toast('ليست لديك صلاحية التسديد'); monthSheet(sub, ymOf(ui.tyear, m)); }
 }
 
 forms.prompt = (fd, form) => { const ok = form._save(fd.get('v')); if (ok !== false) closeSheet(); };
@@ -435,7 +508,6 @@ forms.import = (fd) => {
 };
 
 /* ───────── الإجراءات ───────── */
-const CATS = ['دهن', 'غاز', 'صيانة', 'رواتب', 'قطع غيار', 'أخرى'];
 function ledgerSheet({ kind, partyId }) {
   const party = partyId ? S.live('parties').find((p) => p.id === partyId) : null;
   const title = { in: 'تسجيل وارد', out: party ? `تسديد إلى ${party.name}` : 'تسجيل مصروف', owe: `مطلوب لـ ${party?.name || ''}` }[kind];
@@ -443,7 +515,7 @@ function ledgerSheet({ kind, partyId }) {
   openSheet(`<form data-form="ledger" data-kind="${kind}" data-party="${partyId || ''}">
     <h3 class="sh-title">${esc(title)}</h3>
     <label class="field"><span>المبلغ (${CUR})</span><input name="amount" inputmode="decimal" autocomplete="off" required autofocus></label>
-    ${party ? '' : `<label class="field"><span>${kind === 'in' ? 'مصدر الوارد' : 'نوع المصروف'}</span><input name="cat" list="cats" placeholder="${kind === 'in' ? 'مثال: اشتراك خارجي' : 'مثال: دهن'}" autocomplete="off"></label>${kind === 'out' ? `<datalist id="cats">${CATS.map((c) => `<option value="${c}">`).join('')}</datalist>` : ''}`}
+    ${party ? '' : `<label class="field"><span>${kind === 'in' ? 'مصدر الوارد' : 'نوع المصروف'}</span><input name="cat" placeholder="${kind === 'in' ? 'اكتب المصدر، مثال: اشتراك خارجي' : 'اكتب نوع المصروف، مثال: دهن'}" autocomplete="off"></label>`}
     <label class="field"><span>ملاحظة</span><input name="note" autocomplete="off"></label>
     <label class="field"><span>التاريخ</span><input type="date" name="date" value="${today}"></label>
     <button class="btn primary block lg" type="submit">${icon('check')}حفظ</button></form>`);
@@ -517,9 +589,9 @@ export const actions = {
     const k = S.monthState(s, ym);
     if (k === 'before') return toast('هذا الشهر قبل بداية حساب المشترك');
     if (!SY.can('pay')) return toast('ليست لديك صلاحية التسديد');
-    if (k === 'paid') return toast('اضغط مطولًا (ثانية) لإلغاء تسديد هذا الشهر', { quiet: true });
+    if (k === 'paid') return toast('اضغط مطولًا (ثانيتين) لإلغاء تسديد هذا الشهر', { quiet: true });
     const ok = S.unpaidMonths(s).includes(ym) || [1, 2, 3].map((i) => ymAdd(ymNow(), i)).includes(ym);
-    if (!ok) return toast('اضغط مطولًا (ثانية) لتسديد هذا الشهر مقدّمًا', { quiet: true });
+    if (!ok) return toast('اضغط مطولًا (ثانيتين) لتسديد هذا الشهر مقدّمًا', { quiet: true });
     paySheet(id, ym);
   },
   'price-edit': (el) => { if (SY.isManager()) priceSheet(el.dataset.ym); },
@@ -537,12 +609,21 @@ export const actions = {
     } catch (e) { toast('تعذّر الاتصال بـ GitHub'); }
   },
   'notif-test': async () => { try { await power.test(); toast('اخرج من التطبيق الآن وانتظر 10 ثوانٍ'); setTimeout(() => nav.rerender(), 14000); } catch (e) { toast('هذه الميزة تحتاج التحديث الأخير'); } },
+  'add-special': () => specialSheet(),
+  'tbl-year': (el) => { ui.tyear += +el.dataset.d; nav.rerender(); },
+  'tbl-zoom': (el) => zoomBy(+el.dataset.f),
+  'tbl-fit': () => fitView(),
+  'tbl-edit': () => { ui.tblEdit = !ui.tblEdit; nav.rerender(); },
+  'tbl-pay': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.payMonths(s.id, [el.dataset.ym]); toast(`تم تسديد ${ymLabel(el.dataset.ym)} — ${s.name}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt) }); },
+  'tbl-partial': (el) => paySheet(el.dataset.id, el.dataset.ym),
+  'tbl-cancel': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.unpayMonth(s.id, el.dataset.ym); if (prev) toast(`أُلغي تسديد ${ymLabel(el.dataset.ym)}`, { undo: () => S.restoreRecords(prev) }); },
   'print-sub': (el) => printMenu(el.dataset.id),
   'print-statement': (el) => printStatement(el.dataset.id),
   'print-receipt': (el) => printReceipt(el.dataset.id),
   'print-debt': (el) => printDebt(el.dataset.id),
   'printer-pick': () => pickPrinter(() => nav.rerender()),
   'printer-test': () => printTest(),
+  'toggle-autoprint': () => S.setSetting('autoPrint', S.settings().autoPrint === false),
   'watch-restart': async () => { const r = await startWatch({ ask: true }); toast(r === 'ok' ? 'أُعيد تشغيل الخدمة' : 'لم يُمنح إذن الإشعارات'); setTimeout(() => nav.rerender(), 2500); },
   'watch-toggle': async () => {
     const on = S.settings().watch === false;

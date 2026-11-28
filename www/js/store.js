@@ -18,7 +18,7 @@ const blank = () => ({
   v: 1,
   deviceId: uid(),
   createdAt: Date.now(),
-  settings: { pricePerAmp: 0, theme: 'auto', user: '', onboarded: false, sound: true, haptic: true, watch: true, volume: 0.8, sndTouch: 'soft', sndNotify: 'chime', sndDone: 'cheer' },
+  settings: { pricePerAmp: 0, theme: 'auto', user: '', onboarded: false, sound: true, haptic: true, watch: true, autoPrint: true, volume: 0.8, sndTouch: 'soft', sndNotify: 'chime', sndDone: 'cheer' },
   generators: [],
   phases: [],
   cabinets: [],
@@ -155,8 +155,9 @@ function build() {
   for (const c of live('connections')) if (I.cab.has(c.cabinetId)) { I.conn.set(c.id, c); push(I.connsByCab, c.cabinetId, c); }
   for (const s of live('subscribers')) if (I.conn.has(s.connectionId)) { I.sub.set(s.id, s); push(I.subsByConn, s.connectionId, s); }
   for (const d of live('debts')) push(I.debtsBySub, d.subId, d);
-  for (const n of live('notes')) if (!n.done) I.notesOpen++;
+  for (const n of live('notes')) if (!n.done && !n.special) I.notesOpen++;
   I.prices = live('prices').sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : 0));
+  I.pmap = new Map(I.prices.map((p) => [p.ym, p]));
   const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.createdAt - b.createdAt);
   [I.phasesByGen, I.cabsByPhase].forEach((m) => m.forEach((a) => a.sort(byOrder)));
   I.connsByCab.forEach((a) => a.sort((x, y) => (x.no ?? 0) - (y.no ?? 0) || x.createdAt - y.createdAt));
@@ -190,24 +191,19 @@ export const pathText = (sub) => {
 };
 
 /* ───────── الأسعار والاستحقاق ───────── */
-// التسعيرة شهرية: لكل شهر سجل prices={ym, price, byGen}. الشهر بلا سجل يرث آخر سجل قبله، وإلا السعر القديم في الإعدادات.
-export function priceRecFor(ym) {
-  const list = ix().prices; let r = null;
-  for (let i = list.length - 1; i >= 0; i--) if (list[i].ym <= ym) { r = list[i]; break; }
-  return r;
-}
+// التسعيرة شهرية ويدوية: لكل شهر سجل prices={ym, price, byGen}. الشهر الذي لم تُحدَّد تسعيرته = غير محدد (0) ولا يرث من غيره.
 export function priceFor(ym, genId) {
   const I = ix(); const key = `${ym}|${genId || ''}`;
   let v = I.pc.get(key);
   if (v === undefined) {
-    const r = priceRecFor(ym);
+    const r = I.pmap.get(ym);
     const own = r && genId && r.byGen && r.byGen[genId] > 0 ? r.byGen[genId] : 0;
-    v = own || (r ? r.price || 0 : db.settings.pricePerAmp || 0);
+    v = own || (r ? r.price || 0 : 0);
     I.pc.set(key, v);
   }
   return v;
 }
-export const priceOwn = (ym) => ix().prices.find((p) => p.ym === ym) || null;
+export const priceOwn = (ym) => ix().pmap.get(ym) || null;
 export const priceOfGen = (genId, ym = ymNow()) => priceFor(ym, genId);
 export function setPrice(ym, price, byGen = {}) {
   const clean = {};
@@ -306,6 +302,29 @@ export function addCabinet({ phaseId, name }) {
   logAct(`إضافة كابينة: ${name}`);
   return c;
 }
+// كابينة «خارج الكابينات» لكل فيز: يُضاف إليها من لا ينتمي لكابينة معيّنة (معرّفها ثابت لتتطابق بين الأجهزة)
+export function looseCabinet(phaseId) {
+  const id = `loose-${phaseId}`;
+  const ex = db.cabinets.find((x) => x.id === id);
+  if (ex) { if (ex.deleted) upd('cabinets', id, { deleted: false }); return ex; }
+  return add('cabinets', { id, phaseId, name: 'خارج الكابينات', order: 9999, loose: true });
+}
+// تغيير أمبيرات مشترك مع حفظه تلقائيًا في «ملاحظات خاصة» (تعلية/توطية)
+export function setAmps(subId, amps, note = '') {
+  const sub = ix().sub.get(subId); if (!sub || !(amps > 0) || sub.amps === amps) return false;
+  const from = sub.amps || 0;
+  upd('subscribers', subId, { amps });
+  addAmpsNote({ subId, from, to: amps, text: note, auto: true });
+  return true;
+}
+export function addAmpsNote({ subId, from, to, text = '', auto = false }) {
+  const dir = to > from ? 'up' : 'down';
+  const name = ix().sub.get(subId)?.name || '';
+  const n = add('notes', { special: true, kind: 'amps', dir, from, to, text, subId, auto, done: false });
+  logAct(`${dir === 'up' ? 'تعلية' : 'توطية'} إنذارات ${name}: ${from} ← ${to}`, subId, 'note');
+  return n;
+}
+
 export function addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId, no, note }) {
   let conn = connectionId ? ix().conn.get(connectionId) : null;
   if (!conn) {
@@ -488,8 +507,8 @@ export function seedDemo() {
   const now = ymNow();
   const { y, m } = { y: +now.slice(0, 4), m: +now.slice(5) };
   const ago = (k) => { const i = y * 12 + m - 1 - k; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`; };
-  db.settings.pricePerAmp = 7000;
   db.settings.onboarded = true;
+  for (let k = 0; k <= 6; k++) setPrice(ago(k), 7000);
   const g1 = addGenerator({ name: 'المولدة القديمة', price: 0 });
   const g2 = addGenerator({ name: 'المولدة الجديدة', price: 0 });
   const p = phasesOf(g1.id);

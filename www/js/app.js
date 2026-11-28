@@ -4,7 +4,8 @@ import * as S from './store.js';
 import { applyDigits, closeSheet, sheetOpen, icon, toast, hideToast, banner } from './ui.js';
 import { nav } from './nav.js';
 import { routes, ui, resetViewState, cabinetList, subsList, loginView, syncCard } from './views.js';
-import { actions, handleSubmit, holdInfo, holdDone, updateSheet } from './forms.js';
+import { actions, handleSubmit, holdInfo, holdDone, updateSheet, tableTap } from './forms.js';
+import { mountTable, tableBusy } from './table.js';
 import { silentCheck } from './update.js';
 import * as SY from './sync.js';
 import { initHold, hold } from './hold.js';
@@ -76,11 +77,11 @@ function schedule(keep = true, soft = false) {
   if (rafId) return;
   rafId = requestAnimationFrame(() => {
     rafId = 0; const k = wantKeep; const sf = wantSoft; wantKeep = true; wantSoft = true;
-    if (k && sf && (hold.active || typing())) { deferred = true; return; }
+    if (k && sf && (hold.active || typing() || tableBusy())) { deferred = true; return; }
     deferred = false; render(k);
   });
 }
-const flushDeferred = () => setTimeout(() => { if (deferred && !hold.active && !typing()) schedule(true, false); }, 450);
+const flushDeferred = () => setTimeout(() => { if (deferred && !hold.active && !typing() && !tableBusy()) schedule(true, false); }, 450);
 document.addEventListener('focusout', flushDeferred);
 document.addEventListener('pointerup', flushDeferred);
 
@@ -109,6 +110,7 @@ async function fillPush() {
 
 function mountLive(kind) {
   if (!kind) return;
+  if (kind === 'table') { mountTable(document.getElementById('tbl'), { year: ui.tyear, onTap: tableTap }); return; }
   const q = document.getElementById('q');
   const list = document.getElementById('list');
   if (kind === 'import') {

@@ -53,14 +53,15 @@ const friendly = (m) => {
   // نعرض السبب الحقيقي لنعرف العطل بدقة
   return `تعذّر الطباعة. تأكد أن الطابعة مفتوحة وقريبة ومقرونة. (${t.slice(0, 80)})`;
 };
-export async function doPrint(canvas) {
-  if (!canPrintNative()) { toast('الطباعة تعمل من تطبيق أندرويد على الهاتف. يمكنك حفظ الوصل كصورة'); return false; }
+export async function doPrint(canvas, { silent = false } = {}) {
+  if (!canPrintNative()) { if (!silent) toast('الطباعة تعمل من تطبيق أندرويد على الهاتف. يمكنك حفظ الوصل كصورة'); return false; }
   let pr = saved();
-  if (!pr) { pickPrinter((sel) => { if (sel) doPrint(canvas); }); return false; }
-  hideToast(); toast('جارٍ الطباعة…');
+  if (!pr) { if (!silent) pickPrinter((sel) => { if (sel) doPrint(canvas); }); return false; }
+  if (!silent) { hideToast(); toast('جارٍ الطباعة…'); }
   try {
     await P().print({ address: pr.address, data: toBase64(toEscPos(canvas)) });
-    sfx.ok(); toast('تمت الطباعة ✓'); return true;
+    if (!silent) { sfx.ok(); toast('تمت الطباعة ✓'); }
+    return true;
   } catch (e) { toast(friendly(e && e.message)); return false; }
 }
 
@@ -97,6 +98,12 @@ export async function printReceipt(id) {
   const rc = S.live('receipts').find((r) => r.id === id); if (!rc) return toast('الوصل غير موجود');
   await loadFonts(); const c = payReceiptDoc(rc); if (!c) return toast('تعذّر إنشاء الوصل');
   showPreview(c, rc.kind === 'cancel' ? 'وصل إلغاء تسديد' : 'وصل استلام', `receipt-${stamp()}.png`);
+}
+// طباعة مباشرة بلا معاينة (بعد التسديد المطوّل) إن كانت الطابعة محددة والطباعة التلقائية مفعّلة
+export async function autoPrintReceipt(id) {
+  if (S.settings().autoPrint === false || !canPrintNative() || !printerSaved()) return;
+  const rc = S.live('receipts').find((r) => r.id === id); if (!rc) return;
+  await loadFonts(); const c = payReceiptDoc(rc); if (c) doPrint(c, { silent: true });
 }
 export async function printStatement(subId) {
   const sub = S.ix().sub.get(subId); if (!sub) return;

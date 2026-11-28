@@ -18,9 +18,9 @@ const stampLines = (ts) => {
 
 export const ui = {
   ym: ymNow(), phase: {}, q: '', filter: 'all', gfilter: 'all', year: new Date().getFullYear(),
-  notesTab: 'open', limit: 60, pyear: new Date().getFullYear(),
+  notesTab: 'open', limit: 60, pyear: new Date().getFullYear(), tyear: new Date().getFullYear(), tblEdit: false,
 };
-export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.limit = 60; };
+export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.limit = 60; ui.tblEdit = false; };
 
 const HUES = [212, 160, 28, 280, 340, 190, 100, 250];
 export const avatar = (name) => {
@@ -54,17 +54,10 @@ const secH = (t, right = '') => `<div class="sec-h"><h2>${t}</h2>${right}</div>`
 const notFound = () => ({ tab: 'home', html: appbar({ title: 'غير موجود' }) + `<main class="body">${empty('info', 'هذا العنصر غير موجود', 'ربما حُذف.', '<a class="btn primary" href="#/home">الرئيسية</a>')}</main>` });
 const noPriceBanner = () => {
   const now = ymNow();
-  if (S.generators().some((g) => S.priceFor(now, g.id) > 0)) {
-    // المدير: تذكير بتحديد تسعيرة الشهر الجديد (كل شهر يبدأ بتسعيرة)
-    if (SY.isManager() && !S.priceOwn(now) && S.ix().prices.length) {
-      const r = S.priceRecFor(now);
-      return `<button class="banner info" data-act="go" data-to="/prices">${icon('tag')}<span>تسعيرة ${esc(ymLabel(now))} لم تُحدَّد بعد، وتُحسب الآن بسعر ${esc(ymLabel(r.ym))} (${money(r.price)}). اضغط للتأكيد أو التغيير.</span></button>`;
-    }
-    return '';
-  }
+  if (S.generators().some((g) => S.priceFor(now, g.id) > 0)) return '';
   return SY.isManager()
-    ? `<button class="banner warn" data-act="go" data-to="/prices">${icon('alert')}<span>سعر الأمبير غير محدد، فلن تُحسب المبالغ. اضغط لتحديد التسعيرة.</span></button>`
-    : `<div class="banner warn">${icon('alert')}<span>سعر الأمبير غير محدد بعد. راجع المدير ليحدده.</span></div>`;
+    ? `<button class="banner warn" data-act="go" data-to="/prices">${icon('alert')}<span>تسعيرة ${esc(ymLabel(now))} غير محددة، فلن تُحسب المبالغ. اضغط لتحديدها.</span></button>`
+    : `<div class="banner warn">${icon('alert')}<span>تسعيرة هذا الشهر لم يحددها المدير بعد.</span></div>`;
 };
 
 /* ───────── الرئيسية ───────── */
@@ -167,7 +160,7 @@ export function generator({ id }) {
       <div><b>${fmtNum(ps.amps)}</b><small>أمبير</small></div>
       <div><b>${ps.dueCount ? Math.round((ps.paidCount / ps.dueCount) * 100) : 0}%</b><small>مسدد هذا الشهر</small></div>
     </div>
-    ${secH('الكابينات', `<button class="link" data-act="add-cab" data-id="${pid}">${icon('plus')}كابينة</button>`)}
+    ${secH('الكابينات', `<button class="link" data-act="add-sub" data-cab="loose:${pid}">${icon('plus')}مشترك بدون كابينة</button><button class="link" data-act="add-cab" data-id="${pid}">${icon('plus')}كابينة</button>`)}
     ${cabs.length ? cabs.map((c) => cabCard(c, ym)).join('') : empty('box', 'لا توجد كابينات بعد', `أضف أول كابينة تحت ${phases.find((p) => p.id === pid)?.name || 'الفيز'}.`, `<button class="btn primary" data-act="add-cab" data-id="${pid}">${icon('plus')}إضافة كابينة</button>`)}
   </main>`;
   return { tab: 'home', html };
@@ -272,7 +265,7 @@ export function subscriber({ id }) {
       <b>${i + 1}</b><small>${MONTHS[i]}</small>${who ? `<em class="by ${cx ? 'cx' : ''}">${cx ? '✕ ' : ''}${esc(firstName(who.by) || '—')}</em>${stampLines(who.at)}` : ''}${k === 'paid' ? icon('check', 'mt-ic') : k === 'partial' ? '<i class="mt-half"></i>' : ''}</button>`;
   }).join('');
   const debts = (S.ix().debtsBySub.get(id) || []).slice().sort((a, b) => b.at - a.at);
-  const notes = S.live('notes').filter((n) => n.subId === id || (n.connId && n.connId === s.connectionId)).sort((a, b) => b.createdAt - a.createdAt);
+  const notes = S.live('notes').filter((n) => !n.special && (n.subId === id || (n.connId && n.connId === s.connectionId))).sort((a, b) => b.createdAt - a.createdAt);
   const rcs = S.receiptsOf(id).slice(0, 12);
   const acts = S.logOf(id).slice(0, 10);
   const partners = S.subsOfConn(s.connectionId).filter((x) => x.id !== id);
@@ -295,7 +288,7 @@ export function subscriber({ id }) {
       <div class="yr"><button data-act="year" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${year}</b><button data-act="year" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
       <div class="mgrid">${tiles}</div>
       <div class="legend"><span><i class="lg paid"></i>مسدد</span><span><i class="lg partial"></i>ناقص</span><span><i class="lg unpaid"></i>غير مسدد</span><span><i class="lg future"></i>قادم</span><span><i class="lg before"></i>قبل البداية</span></div>
-      <p class="hint hold-hint">${icon('clock')}<span><b>اضغط مطولًا</b> (ثانية) على الشهر لتسديده أو إلغاء تسديده، ويظهر تحته اسم المنفّذ وتاريخه. النقر السريع على شهر غير مسدد يفتح نافذة الدفع (للمبلغ الناقص).</span></p>
+      <p class="hint hold-hint">${icon('clock')}<span><b>اضغط مطولًا</b> (ثانيتين) على الشهر لتسديده أو إلغاء تسديده، ويظهر تحته اسم المنفّذ وتاريخه. النقر السريع على شهر غير مسدد يفتح نافذة الدفع (للمبلغ الناقص).</span></p>
     </div>
     ${partners.length ? `<div class="card"><h3 class="card-h">شركاء على نفس الجوزة</h3>${partners.map((p) => subRow(p)).join('')}</div>` : ''}
     <div class="card">
@@ -325,19 +318,19 @@ const ledgerRow = (e) => {
 export function books() {
   const ym = ui.ym; const r = S.monthReport(ym);
   const parties = S.parties();
-  const recv = Object.entries(r.byReceiver);
   const cats = Object.entries(r.outByCat).sort((a, b) => b[1] - a[1]);
   const html = appbar({ title: 'حساباتي', sub: 'الواردات والصادرات', back: true, extra: ymSwitch(ym) }) + `
   <main class="body">
     <div class="card books-sum">
       <div class="net ${r.net < 0 ? 'bad' : 'ok'}"><small>الصافي</small><b>${money(r.net)}</b></div>
-      <div class="bs-g"><div><small>الواردات</small><b class="ok">${money(r.income)}</b></div><div><small>المصروفات</small><b class="bad">${money(r.out)}</b></div></div>
+      <div class="bs-g g3"><div><small>الواردات</small><b class="ok">${moneyShort(r.income)}</b></div><div><small>المصروفات</small><b class="bad">${moneyShort(r.out)}</b></div><div><small>الديون</small><b class="dim">${moneyShort(S.stats(S.allSubs()).debt)}</b></div></div>
+      <p class="hint" style="margin:0 0 8px">الصافي = الواردات − المصروفات. الديون للاطلاع فقط ولا تدخل في الصافي.</p>
       <div class="bs-rows"><div><span>اشتراكات محصّلة</span><b>${money(r.subsIncome)}</b></div><div><span>واردات أخرى</span><b>${money(r.otherIn)}</b></div></div>
       <div class="btn-row"><button class="btn soft" data-act="ledger-add" data-kind="in">${icon('plus')}وارد</button><button class="btn soft" data-act="ledger-add" data-kind="out">${icon('plus')}مصروف</button></div>
     </div>
-    ${recv.length ? `<div class="card"><h3 class="card-h">من استلم الاشتراكات هذا الشهر</h3>${recv.map(([n, v]) => `<div class="li"><span class="dot ok"></span><div class="grow"><b>${esc(n)}</b></div><b>${money(v)}</b></div>`).join('')}</div>` : ''}
     ${cats.length ? `<div class="card"><h3 class="card-h">المصروفات حسب النوع</h3>${cats.map(([n, v]) => `<div class="li"><span class="dot bad"></span><div class="grow"><b>${esc(n)}</b></div><b>${money(v)}</b></div>`).join('')}</div>` : ''}
     ${secH('قوائم الجهات', `<button class="link" data-act="party-add">${icon('plus')}قائمة</button>`)}
+    <div class="card list"><a class="set" href="#/party/cash">${icon('wallet', 'set-ic')}<div class="grow"><b>المصروفات نقدًا</b><small>قائمة جاهزة · ${money(cashOut(ym))} هذا الشهر</small></div>${icon('next', 'chev')}</a></div>
     ${parties.length ? `<div class="card list">${parties.map((p) => { const b = S.partyBalance(p.id); return `<a class="set" href="#/party/${p.id}">${icon('wallet', 'set-ic')}<div class="grow"><b>${esc(p.name)}</b><small>${b > 0 ? 'مطلوب منك ' + money(b) : b < 0 ? 'دفعت زيادة ' + money(-b) : 'لا مطلوب'}</small></div>${icon('next', 'chev')}</a>`; }).join('')}</div>` : `<p class="muted sm">أنشئ قائمة لكل جهة تطلبك: أبو الغاز، أبو الدهن، الصناعة، المحلات…</p>`}
     ${secH('حركات الشهر')}
     ${r.entries.length ? `<div class="card list">${r.entries.map(ledgerRow).join('')}</div>` : '<p class="muted sm">لا توجد حركات مسجّلة هذا الشهر.</p>'}
@@ -345,7 +338,20 @@ export function books() {
   </main>`;
   return { tab: 'more', html };
 }
+const cashEntries = (ym) => S.live('ledger').filter((e) => e.kind === 'out' && !e.partyId && (!ym || new Date(e.at).toISOString().slice(0, 7) === ym)).sort((a, b) => b.at - a.at);
+const cashOut = (ym) => cashEntries(ym).reduce((t, e) => t + e.amount, 0);
+function cashParty() {
+  const ym = ui.ym; const list = cashEntries(ym);
+  const html = appbar({ title: 'المصروفات نقدًا', sub: 'قائمة جاهزة', extra: ymSwitch(ym) }) + `
+  <main class="body">
+    <div class="card books-sum"><div class="net bad"><small>مصروفات ${esc(ymLabel(ym))}</small><b>${money(cashOut(ym))}</b></div>
+      <div class="btn-row"><button class="btn primary" data-act="ledger-add" data-kind="out">${icon('plus')}إضافة مصروف نقدي</button></div></div>
+    ${list.length ? `<div class="card list">${list.map(ledgerRow).join('')}</div>` : '<p class="muted sm">لا توجد مصروفات نقدية في هذا الشهر.</p>'}
+  </main>`;
+  return { tab: 'more', html };
+}
 export function party({ id }) {
+  if (id === 'cash') return cashParty();
   const p = S.live('parties').find((x) => x.id === id);
   if (!p) return notFound();
   const bal = S.partyBalance(id); const list = S.ledgerOf(id);
@@ -370,15 +376,48 @@ const noteRow = (n) => {
     <div class="n-act"><button class="mini sq" data-act="note-done" data-id="${n.id}" aria-label="${n.done ? 'إعادة فتح' : 'تم الحل'}">${icon(n.done ? 'undo' : 'check')}</button><button class="mini sq" data-act="note-del" data-id="${n.id}" aria-label="حذف">${icon('trash')}</button></div>
   </div>`;
 };
+// ملاحظة خاصة: تعلية (زيادة أمبيرات) أو توطية (تقليل) مع المقدار والتاريخ والمشترك
+const specialRow = (n) => {
+  const s = S.ix().sub.get(n.subId); const up = n.dir === 'up'; const diff = Math.abs((n.to || 0) - (n.from || 0));
+  return `<div class="note">
+    <span class="n-ic ${up ? 'warn' : 'info'}">${icon(up ? 'up' : 'down')}</span>
+    <div class="grow"><b>${up ? 'تعلية' : 'توطية'} — ${esc(s ? s.name : 'مشترك محذوف')}</b>
+      <p>من ${fmtNum(n.from)} إلى ${fmtNum(n.to)} أمبير (${up ? '+' : '−'}${fmtNum(diff)})${n.text ? ' · ' + esc(n.text) : ''}</p>
+      <small>${n.auto ? 'تغيير نُفِّذ' : 'طلب مسجّل'} · ${n.createdBy || n.by ? `<span class="who-b">${icon('user')}${esc(n.createdBy || n.by)}</span> · ` : ''}${dt(n.createdAt)}</small></div>
+    <div class="n-act"><button class="mini sq" data-act="note-del" data-id="${n.id}" aria-label="حذف">${icon('trash')}</button></div>
+  </div>`;
+};
 export function notes() {
   const all = S.live('notes').sort((a, b) => b.createdAt - a.createdAt);
-  const open = all.filter((n) => !n.done); const done = all.filter((n) => n.done);
-  const list = ui.notesTab === 'open' ? open : done;
+  const special = all.filter((n) => n.special); const norm = all.filter((n) => !n.special);
+  const open = norm.filter((n) => !n.done); const done = norm.filter((n) => n.done);
+  const tab = ui.notesTab;
+  const list = tab === 'open' ? open : tab === 'done' ? done : special;
+  const tabBtn = (k, t, c) => `<button class="seg-b ${tab === k ? 'on' : ''}" data-act="notes-tab" data-k="${k}">${t}<small>${c}</small></button>`;
+  const body = tab === 'special'
+    ? (list.length ? `<div class="card list">${list.map(specialRow).join('')}</div>` : empty('up', 'لا توجد ملاحظات خاصة', 'تُسجَّل هنا طلبات التعلية والتوطية (زيادة أو تقليل الأمبيرات)، وأي تغيير في أمبيرات مشترك يُحفظ هنا تلقائيًا.'))
+    : (list.length ? `<div class="card list">${list.map(noteRow).join('')}</div>` : empty('note', tab === 'open' ? 'لا توجد ملاحظات مفتوحة' : 'لا توجد ملاحظات منتهية', 'سجّل الأعطال والمتابعات: واير مقطوع، جوزة طافية…'));
   const html = appbar({ title: 'الملاحظات', back: false, sub: `${open.length} مفتوحة` }) + `
-  <div class="toolbar"><div class="seg light"><button class="seg-b ${ui.notesTab === 'open' ? 'on' : ''}" data-act="notes-tab" data-k="open">مفتوحة<small>${open.length}</small></button><button class="seg-b ${ui.notesTab === 'done' ? 'on' : ''}" data-act="notes-tab" data-k="done">منتهية<small>${done.length}</small></button></div></div>
-  <main class="body">${list.length ? `<div class="card list">${list.map(noteRow).join('')}</div>` : empty('note', ui.notesTab === 'open' ? 'لا توجد ملاحظات مفتوحة' : 'لا توجد ملاحظات منتهية', 'سجّل الأعطال والمتابعات: واير مقطوع، جوزة طافية…')}</main>
-  <button class="fab" data-act="add-note">${icon('plus')}<span>ملاحظة</span></button>`;
+  <div class="toolbar"><div class="seg light">${tabBtn('open', 'مفتوحة', open.length)}${tabBtn('done', 'منتهية', done.length)}${tabBtn('special', 'خاصة', special.length)}</div></div>
+  <main class="body">${body}</main>
+  ${tab === 'special' ? `<button class="fab" data-act="add-special">${icon('plus')}<span>ملاحظة خاصة</span></button>` : `<button class="fab" data-act="add-note">${icon('plus')}<span>ملاحظة</span></button>`}`;
   return { tab: 'notes', html };
+}
+
+/* ───────── جدول المشتركين ───────── */
+export function tableView() {
+  const year = ui.tyear; const canEdit = SY.can('subs') || SY.can('pay'); const edit = canEdit && ui.tblEdit;
+  const html = appbar({ title: 'جدول المشتركين', sub: `${S.allSubs().length} مشترك · سنة ${year}` }) + `
+  <div class="tbl-bar">
+    <div class="tbl-row">
+      <div class="yr tbl-yr"><button data-act="tbl-year" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${year}</b><button data-act="tbl-year" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
+      <div class="tbl-zoom"><button data-act="tbl-zoom" data-f="0.8" aria-label="تصغير">−</button><button data-act="tbl-zoom" data-f="1.25" aria-label="تكبير">+</button><button data-act="tbl-fit" aria-label="ملاءمة">${icon('grid')}</button></div>
+      ${canEdit ? `<button class="tbl-edit ${edit ? 'on' : ''}" data-act="tbl-edit">${icon(edit ? 'edit' : 'lock')}<span>${edit ? 'التعديل مفعّل' : 'تعديل الجدول'}</span></button>` : ''}
+    </div>
+    <div class="tbl-leg"><span><i class="lg ok"></i>مسدد</span><span><i class="lg bad"></i>ناقص</span><span><i class="lg shade"></i>لم يسدد</span>${edit ? '<span class="tbl-hint">اضغط الاسم أو الأمبيرات أو الشهر للتعديل</span>' : '<span class="tbl-hint">اسحب وكبّر بإصبعين</span>'}</div>
+  </div>
+  <div class="tbl-wrap" id="tbl"><canvas></canvas></div>`;
+  return { tab: 'subs', html, live: 'table' };
 }
 
 /* ───────── المشتركون ───────── */
@@ -398,7 +437,7 @@ export function subsList() {
   return `<div class="card list">${shown.map((s) => subRow(s, false, true)).join('')}</div>${list.length > shown.length ? `<button class="btn ghost block" data-act="more-subs">عرض المزيد (${list.length - shown.length})</button>` : ''}`;
 }
 export function subs() {
-  const html = appbar({ title: 'المشتركون', back: false, sub: `${S.allSubs().length} مشترك`, actions: abBtn('add-sub', 'plus', 'مشترك جديد') }) + `
+  const html = appbar({ title: 'المشتركون', back: false, sub: `${S.allSubs().length} مشترك`, actions: abBtn('go', 'grid', 'جدول المشتركين', 'data-to="/table"') + abBtn('add-sub', 'plus', 'مشترك جديد') }) + `
   <div class="toolbar">
     <label class="search">${icon('search')}<input id="q" type="search" placeholder="ابحث بالاسم أو رقم الجوزة" value="${esc(ui.q)}" autocomplete="off"></label>
     ${genChips()}${filterChips(ui.filter)}
@@ -474,12 +513,12 @@ export function prices() {
   const now = ymNow(); const year = ui.pyear;
   const cur = S.priceFor(now); const own = S.priceOwn(now);
   const st = S.stats(S.allSubs(), now);
-  const hero = `<div class="hero slim"><div class="hero-main"><div class="hm-t"><small>سعر الأمبير في ${esc(ymLabel(now))}</small><strong>${cur > 0 ? money(cur) : 'غير محدد'}</strong><small>${own ? 'محدد لهذا الشهر' : cur > 0 ? 'موروث من الأشهر السابقة' : mgr ? 'حدده الآن لتُحسب المبالغ' : 'لم يحدده المدير بعد'}</small></div></div>
+  const hero = `<div class="hero slim"><div class="hero-main"><div class="hm-t"><small>سعر الأمبير في ${esc(ymLabel(now))}</small><strong>${cur > 0 ? money(cur) : 'غير محدد'}</strong><small>${own ? 'محدد لهذا الشهر' : mgr ? 'غير محدد، حدده الآن لتُحسب المبالغ' : 'لم يحدده المدير بعد'}</small></div></div>
     <div class="tiles two"><div class="tile"><small>أمبيرات الشهر</small><b>${fmtNum(st.amps)}</b></div><div class="tile"><small>المتوقع تحصيله</small><b>${moneyShort(st.expected)}</b></div></div></div>`;
   const rows = Array.from({ length: 12 }, (_, i) => {
     const ym = `${year}-${String(i + 1).padStart(2, '0')}`;
-    const o = S.priceOwn(ym); const p = S.priceFor(ym); const r = S.priceRecFor(ym);
-    const src = o ? `محدد${o.by ? ' بواسطة ' + esc(o.by) : ''}` : p > 0 ? (r ? `موروث من ${esc(MONTHS[ymParse(r.ym).m - 1])} ${ymParse(r.ym).y}` : 'السعر القديم') : 'غير محدد';
+    const o = S.priceOwn(ym); const p = S.priceFor(ym);
+    const src = o ? `محدد${o.by ? ' بواسطة ' + esc(o.by) : ''}` : 'غير محدد';
     const future = ym > now;
     return `<${mgr ? 'button' : 'div'} class="set prow ${o ? 'own' : ''} ${ym === now ? 'now' : ''} ${future ? 'fut' : ''}" ${mgr ? `data-act="price-edit" data-ym="${ym}"` : ''}>
       <span class="pm">${i + 1}</span>
@@ -488,7 +527,7 @@ export function prices() {
   }).join('');
   const html = appbar({ title: 'التسعيرات', sub: mgr ? 'سعر الأمبير لكل شهر' : 'سعر الأمبير لكل شهر · للاطلاع فقط', extra: hero }) + `
   <main class="body">
-    <div class="card"><p class="muted sm">${mgr ? 'لكل شهر تسعيرته. الشهر الذي لم تُحدَّد له تسعيرة يأخذ تسعيرة أقرب شهر سابق محدد. يمكنك تعديل تسعيرة أي شهر سابق. التسديدات المسجّلة سابقًا لا تتغير.' : 'هذه تسعيرة الأمبير لكل شهر للاطلاع فقط. التسعيرة يحددها المدير وحده.'}</p></div>
+    <div class="card"><p class="muted sm">${mgr ? 'لكل شهر تسعيرته، وتحدّدها يدويًا لكل شهر على حدة. الشهر غير المحدد لا تُحسب له مبالغ. يمكنك تعديل أي شهر سابق. التسديدات المسجّلة سابقًا لا تتغير.' : 'هذه تسعيرة الأمبير لكل شهر للاطلاع فقط. التسعيرة يحددها المدير وحده.'}</p></div>
     <div class="card">
       <div class="yr"><button data-act="pyear" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${year}</b><button data-act="pyear" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
       <div class="list prices">${rows}</div>
@@ -552,7 +591,7 @@ export function more() {
     <div id="sync-slot">${syncCard()}</div>
     <div id="push-slot"></div>
     ${secH('الطباعة')}
-    <div class="card list">${setRow('printer', 'الطابعة', printerName() ? `المحددة: ${esc(printerName())}` : 'غير محددة · اضغط للاختيار', 'printer-pick')}${setRow('check', 'طباعة تجريبية', 'تأكد من وضوح الطباعة', 'printer-test')}</div>
+    <div class="card list">${setRow('printer', 'الطابعة', printerName() ? `المحددة: ${esc(printerName())}` : 'غير محددة · اضغط للاختيار', 'printer-pick')}${setRow('check', 'طباعة تجريبية', 'تأكد من وضوح الطباعة', 'printer-test')}${setRow('printer', 'الطباعة التلقائية', st.autoPrint !== false ? 'مفعّلة: يُطبع الوصل فور التسديد بالضغط المطوّل' : 'متوقفة', 'toggle-autoprint')}</div>
     ${secH('التطبيق')}
     <div class="card list">${setRow('download', 'البحث عن تحديث', `الإصدار الحالي: ${currentBuild() || 'تجريبي'} · يُنزَّل من GitHub ويُثبَّت مباشرة`, 'update-check')}</div>
     <p class="foot">حسابات المولدة · الإصدار 1.2</p>
@@ -585,6 +624,6 @@ export function importView() {
 }
 
 export const routes = {
-  home, gen: generator, cab: cabinet, sub: subscriber, notes, subs, debts, more, log, import: importView, books, party, team, prices, sounds,
+  home, gen: generator, table: tableView, cab: cabinet, sub: subscriber, notes, subs, debts, more, log, import: importView, books, party, team, prices, sounds,
 };
 export { ymAdd, ymParse };

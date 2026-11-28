@@ -1,6 +1,6 @@
 // رسم الوصولات صورةً (384 نقطة = عرض الطباعة في ورق 58 ملم) بخط Cairo، لتُحوَّل إلى أوامر ESC/POS وتُطبع على الطابعة الحرارية.
 import * as S from './store.js';
-import { fmtNum, ymLabel, ymNow, ymParse, MONTHS, CUR } from './util.js';
+import { fmtNum, ymNow, ymParse, ymRange, CUR } from './util.js';
 
 export const W = 384;
 const M = 12;
@@ -75,13 +75,12 @@ class Doc {
   }
   // عنوان فرعي بخط عريض مع خط سفلي
   head(str, size = 22) { this.text(str, { size, weight: 800, lh: 1.25 }); const x = this.x; x.fillRect(M, this.y + 1, W - 2 * M, 2); this.y += 8; return this; }
-  logo(title, sub) {
-    const x = this.x; const s = 58; const cx = W / 2; const top = this.y + 2;
-    x.beginPath(); x.roundRect(cx - s / 2, top, s, s, 16); x.fill();
-    x.save(); x.translate(cx - s / 2 + 11, top + 9); x.scale(1.4, 1.4); x.fillStyle = '#fff'; x.fill(new Path2D(BOLT)); x.restore();
-    x.fillStyle = '#000'; this.y = top + s + 6;
-    this.text(title, { size: 31, weight: 800, align: 'center', lh: 1.3 });
-    if (sub) this.text(sub, { size: 20, weight: 600, align: 'center', lh: 1.35 });
+  // علامة التطبيق فقط: الصاعقة بالأسود (بلا مربع)
+  logo(title) {
+    const x = this.x; const sc = 2.7; const top = this.y + 2;
+    x.save(); x.translate(W / 2 - 11.7 * sc, top - 2.5 * sc); x.scale(sc, sc); x.fillStyle = '#000'; x.fill(new Path2D(BOLT)); x.restore();
+    this.y = top + 19 * sc + 8;
+    if (title) this.text(title, { size: 31, weight: 800, align: 'center', lh: 1.3 });
     return this;
   }
   // مربع المبلغ الكبير
@@ -164,105 +163,111 @@ class Doc {
 
 /* ───── أجزاء مشتركة ───── */
 const who = () => S.settings().user || '';
-function header(d, title, genName) {
-  d.zig().logo('حسابات المولدة', genName || '').gap(2).band(title);
-}
-function subBlock(d, sub) {
-  const { conn, gen } = S.pathOf(sub);
+const shortId = (id) => String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '——';
+const genShort = (gen) => {
+  const n = (gen && gen.name) || '';
+  if (/قديم/.test(n)) return 'ق';
+  if (/جديد/.test(n)) return 'ج';
+  return [...n.replace(/^ال/, '').replace(/^مولدة\s*/, '')][0] || '';
+};
+const phaseShort = (ph) => { const m = String((ph && ph.name) || '').match(/\d+/); return m ? `فيز ${m[0]}` : (ph && ph.name) || ''; };
+const locShort = (sub) => { const { gen, phase } = S.pathOf(sub); return `مولدة ${genShort(gen)} · ${phaseShort(phase)}`; };
+const monthNum = (ym) => { const { y, m } = ymParse(ym); return `${y} / شهر ${m}`; };
+const periodOf = (ym) => { const { y, m } = ymParse(ym); const last = new Date(y, m, 0).getDate(); return `من 1/${m}/${y} إلى ${last}/${m}/${y}`; };
+const dmy = (ts) => { const d = new Date(ts); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
+const hm = (ts) => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+
+function header(d, title) { d.zig().logo('حسابات المولدة').gap(2).band(title); }
+function subBlock(d, sub, ym) {
+  const { gen } = S.pathOf(sub);
   d.text(sub.name, { size: 28, weight: 800, lh: 1.3 });
   d.gap(2);
-  d.row('رقم الجوزة', String(conn ? conn.no : '—'), { size: 21, vsize: 26 });
+  d.row('الموقع', locShort(sub), { size: 21, vsize: 22 });
   d.row('الأمبيرات', fmtNum(sub.amps), { size: 21, vsize: 24 });
-  const loc = S.pathText(sub);
-  if (loc) d.text(`الموقع: ${loc}`, { size: 19, weight: 600, lh: 1.4 });
+  const pr = S.priceFor(ym || ymNow(), gen && gen.id);
+  d.row(ym ? `سعر الأمبير (${monthNum(ym)})` : 'سعر الأمبير', pr > 0 ? money(pr) : 'غير محدد', { size: 20, vw: 800 });
   if (sub.phone) d.row('الهاتف', sub.phone, { size: 20 });
   return gen;
 }
-function footer(d, extra) {
-  d.dash().text('شكرًا لتعاملكم معنا', { size: 22, weight: 800, align: 'center', lh: 1.35 });
-  if (extra) d.text(extra, { size: 17, weight: 500, align: 'center', lh: 1.4 });
+function footer(d, note) {
+  d.dash().text('شكرًا لتعاملكم معنا', { size: 23, weight: 800, align: 'center', lh: 1.4 });
+  if (note) d.text(note, { size: 17, weight: 500, align: 'center', lh: 1.4 });
   d.text(`طُبع في ${dateStr(Date.now())}  ${timeStr(Date.now())}`, { size: 16, weight: 500, align: 'center', lh: 1.4 });
+  d.gap(2).text('حسابات المولدة - برمجة رضوان عبدالهادي', { size: 16, weight: 700, align: 'center', lh: 1.45 });
   d.zig().gap(4);
 }
-const shortId = (id) => String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '——';
-function stateBlock(d, sub) {
-  const t = S.debtOf(sub);
-  d.dash().head('حالة الحساب الآن');
-  if (t.total > 0) {
-    d.row('إجمالي المتبقي على المشترك', money(t.total), { size: 20, vsize: 24 });
-    if (t.months.length) d.row(`أشهر غير مسددة (${t.months.length})`, money(t.monthsAmount), { size: 19, vw: 700 });
-    if (t.manual > 0) d.row('دين مسجّل', money(t.manual), { size: 19, vw: 700 });
-  } else d.text('✓ لا يوجد دين، الحساب مسدد بالكامل', { size: 21, weight: 800, align: 'center', lh: 1.5 });
+// ما سُدِّد من شهر حتى لحظة وصل معيّن (يشمل الإلغاءات)
+function paidUpTo(subId, ym, at) {
+  let t = 0;
+  for (const r of S.receiptsOf(subId)) { if (r.at > at) continue; for (const it of r.items || []) if (it.ym === ym) t += it.amount; }
+  return t;
 }
 
-/* ───── وصل استلام (أو إلغاء) ───── */
+/* ───── وصل استلام (للأشهر المسدَّدة في هذا الوصل فقط) ───── */
 export function payReceiptDoc(rc) {
   const sub = S.ix().sub.get(rc.subId); if (!sub) return null;
   const cancel = rc.kind === 'cancel';
-  const d = new Doc(); const gen = S.pathOf(sub).gen;
-  header(d, cancel ? 'وصل إلغاء تسديد' : 'وصل استلام', gen && gen.name);
+  const items = rc.items && rc.items.length ? rc.items : [];
+  const firstYm = items.length ? items[0].ym : ymNow();
+  const d = new Doc();
+  header(d, cancel ? 'وصل إلغاء تسديد' : 'وصل استلام');
   d.row('رقم الوصل', shortId(rc.id), { size: 21, vsize: 24 });
   d.row('التاريخ', `${dateStr(rc.at)}  ${timeStr(rc.at)}`, { size: 20, vw: 700 });
   d.row('المستلم', rc.by || 'غير معروف', { size: 21, vsize: 23 });
   d.dash();
-  subBlock(d, sub);
-  d.dash().head(cancel ? 'الأشهر الملغاة' : 'تفاصيل الأشهر');
-  // رأس الجدول
-  const x = d.x; const header3 = () => { d.font(700, 17); x.textAlign = 'right'; x.fillText('الشهر', W - M, d.y + 17); x.textAlign = 'right'; x.fillText('المستحق', 190, d.y + 17); x.textAlign = 'left'; x.fillText(cancel ? 'الملغى' : 'المدفوع', M, d.y + 17); d.y += 26; };
-  header3();
-  let remainSum = 0;
-  for (const it of rc.items || []) {
+  subBlock(d, sub, firstYm);
+  for (const it of items) {
     const r = S.recAny(sub.id, it.ym); const due = r ? r.due || 0 : S.dueOf(sub, it.ym);
-    const paidNow = S.paidOf(sub.id, it.ym); const rem = Math.max(0, due - paidNow);
-    d.font(700, 20); x.textAlign = 'right'; x.fillText(ymLabel(it.ym), W - M, d.y + 21);
-    x.direction = 'ltr'; d.font(600, 20); x.textAlign = 'right'; x.fillText(fmtNum(due), 190, d.y + 21);
-    x.textAlign = 'left'; d.font(800, 21); x.fillText(fmtNum(Math.abs(it.amount)), M, d.y + 21); x.direction = 'rtl';
-    d.y += 30;
-    if (!cancel && rem > 0) { d.text(`ناقص — المتبقي من هذا الشهر ${money(rem)}`, { size: 17, weight: 700, lh: 1.3 }); remainSum += rem; }
+    const rem = Math.max(0, due - paidUpTo(sub.id, it.ym, rc.at));
+    d.dash().head(`الشهر: ${monthNum(it.ym)}`);
+    d.text('مدة الاشتراك', { size: 19, weight: 600, lh: 1.3 });
+    d.text(periodOf(it.ym), { size: 21, weight: 800, lh: 1.4 });
+    d.row('مبلغ الشهر المستحق', money(due), { size: 20, vw: 800 });
+    d.row(cancel ? 'المبلغ الملغى' : 'المبلغ المستقطع', money(Math.abs(it.amount)), { size: 20, vw: 800 });
+    d.row('المتبقي', money(rem), { size: 20, vw: 800 });
   }
   d.solid(2, 4);
   d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount));
-  if (!cancel && remainSum > 0) d.row('المتبقي على هذه الأشهر', money(remainSum), { size: 20, vw: 800 });
-  stateBlock(d, sub);
-  const lastYm = (rc.items && rc.items.length ? rc.items[rc.items.length - 1].ym : ymNow());
-  d.dash().head(`أشهر سنة ${ymParse(lastYm).y}`).year(sub, ymParse(lastYm).y);
-  d.sig2('توقيع المستلم', 'توقيع المشترك');
+  const y = ymParse(firstYm).y;
+  d.dash().head(`أشهر سنة ${y}`).year(sub, y);
   footer(d, 'يُحتفظ بهذا الوصل لإثبات الدفع');
   return d.done();
 }
 
 /* ───── كشف حساب المشترك ───── */
 export function statementDoc(sub) {
-  const d = new Doc(); const gen = S.pathOf(sub).gen; const now = Date.now();
-  header(d, 'كشف حساب', gen && gen.name);
+  const d = new Doc(); const now = Date.now(); const cur = ymNow();
+  header(d, 'كشف حساب');
   d.row('التاريخ', `${dateStr(now)}  ${timeStr(now)}`, { size: 20, vw: 700 });
   d.row('أعدّه', who() || '—', { size: 21, vsize: 23 });
   d.dash();
-  subBlock(d, sub);
-  const price = S.priceFor(ymNow(), gen && gen.id); const due = S.dueOf(sub);
-  d.dash().head('الاشتراك');
-  d.row(`سعر الأمبير (${MONTHS[ymParse(ymNow()).m - 1]})`, money(price), { size: 19 });
-  d.row('الاشتراك الشهري', money(due), { size: 20, vw: 800 });
+  subBlock(d, sub, cur);
+  const start = sub.startYM || cur; const { y: sy, m: sm } = ymParse(start);
+  d.row('بداية الاشتراك', `1/${sm}/${sy}`, { size: 20, vw: 700 });
+  d.row('الاشتراك الشهري', money(S.dueOf(sub)), { size: 20, vw: 800 });
   const t = S.debtOf(sub);
   d.gap(2);
   if (t.total > 0) d.amount('إجمالي المتبقي', t.total); else { d.gap(4); d.text('✓ الحساب مسدد بالكامل', { size: 26, weight: 800, align: 'center', lh: 1.5 }); }
-  if (t.months.length) {
-    d.dash().head(`الأشهر غير المسددة (${t.months.length})`);
-    const x = d.x; const list = t.months.slice(0, 12);
-    for (const ym of list) {
-      const rem = S.remainOf(sub, ym); const part = S.monthState(sub, ym) === 'partial';
-      d.font(700, 20); x.textAlign = 'right'; x.fillText(ymLabel(ym) + (part ? '  (ناقص)' : ''), W - M, d.y + 21);
-      x.direction = 'ltr'; d.font(800, 21); x.textAlign = 'left'; x.fillText(fmtNum(rem), M, d.y + 21); x.direction = 'rtl'; d.y += 30;
-    }
-    if (t.months.length > list.length) d.text(`… و${t.months.length - list.length} أشهر أخرى`, { size: 18, weight: 600, lh: 1.4 });
-    d.solid(2, 3);
-    d.row('مجموع الأشهر', money(t.monthsAmount), { size: 20, vw: 800 });
+  // كل الأشهر من البداية حتى الشهر الحالي (وما سُدِّد مقدّمًا)
+  const last = (() => { let m = cur; for (const k of Object.keys(S.raw().records)) { const r = S.raw().records[k]; if (!r.deleted && r.subId === sub.id && r.ym > m) m = r.ym; } return m; })();
+  const months = ymRange(start, last).slice(-60);
+  d.dash().head(`كشف الأشهر (${months.length})`);
+  const x = d.x;
+  for (const ym of months) {
+    const r = S.rec(sub.id, ym); const due = S.monthDue(sub, ym); const paid = r ? r.paid || 0 : 0; const rem = Math.max(0, due - paid);
+    d.font(800, 20); x.textAlign = 'right'; x.fillText(monthNum(ym), W - M, d.y + 20);
+    x.direction = 'ltr'; d.font(700, 19); x.textAlign = 'left'; x.fillText(`${fmtNum(paid)}`, M, d.y + 20); x.direction = 'rtl';
+    d.font(600, 17); x.textAlign = 'left'; x.fillText('الواصل', M + d.width(fmtNum(paid), 700, 19) + 10, d.y + 19);
+    d.y += 27;
+    d.font(700, 18); x.textAlign = 'right'; x.fillText(`المتبقي ${fmtNum(rem)}`, W - M, d.y + 18);
+    d.font(500, 15); x.textAlign = 'left';
+    x.fillText(r ? `${dmy(r.at)} ${hm(r.at)} · ${r.by || '—'}` : 'لم يُسدَّد', M, d.y + 17);
+    d.y += 25; x.save(); x.lineWidth = 1; x.setLineDash([2, 4]); x.beginPath(); x.moveTo(M, d.y); x.lineTo(W - M, d.y); x.stroke(); x.restore(); d.y += 4;
   }
   const debts = (S.ix().debtsBySub.get(sub.id) || []).slice().sort((a, b) => b.at - a.at);
   if (debts.length) {
     d.dash().head('الديون المسجّلة');
-    const x = d.x;
-    for (const e of debts.slice(0, 6)) {
+    for (const e of debts.slice(0, 8)) {
       d.font(700, 19); x.textAlign = 'right'; x.fillText(`${e.kind === 'debt' ? 'دين' : 'تسديد'}  ${dateStr(e.at)}`, W - M, d.y + 20);
       x.direction = 'ltr'; d.font(800, 20); x.textAlign = 'left'; x.fillText((e.kind === 'debt' ? '+' : '−') + fmtNum(e.amount), M, d.y + 20); x.direction = 'rtl'; d.y += 28;
       if (e.note) d.text(e.note, { size: 16, weight: 500, lh: 1.3 });
@@ -270,19 +275,8 @@ export function statementDoc(sub) {
     d.solid(2, 3);
     d.row('رصيد الدين المسجّل', money(t.manual), { size: 20, vw: 800 });
   }
-  const rcs = S.receiptsOf(sub.id).filter((r) => r.kind === 'pay').slice(0, 5);
-  if (rcs.length) {
-    d.dash().head('آخر الدفعات');
-    const x = d.x;
-    for (const r of rcs) {
-      d.font(700, 18); x.textAlign = 'right'; x.fillText(`${dateStr(r.at)}  ${timeStr(r.at).slice(0, 5)}`, W - M, d.y + 19);
-      x.direction = 'ltr'; d.font(800, 20); x.textAlign = 'left'; x.fillText(fmtNum(r.amount), M, d.y + 19); x.direction = 'rtl'; d.y += 26;
-      d.text(`المستلم: ${r.by || '—'}`, { size: 15, weight: 500, lh: 1.25 });
-    }
-  }
-  const y = ymParse(ymNow()).y;
+  const y = ymParse(cur).y;
   d.dash().head(`أشهر سنة ${y}`).year(sub, y);
-  d.sig('توقيع المسؤول');
   footer(d, 'كشف الحساب حتى لحظة الطباعة');
   return d.done();
 }
@@ -290,9 +284,9 @@ export function statementDoc(sub) {
 /* ───── وصل دين / تسديد دين ───── */
 export function debtDoc(e) {
   const sub = S.ix().sub.get(e.subId); if (!sub) return null;
-  const isDebt = e.kind === 'debt'; const gen = S.pathOf(sub).gen;
+  const isDebt = e.kind === 'debt';
   const d = new Doc();
-  header(d, isDebt ? 'وصل دين' : 'وصل تسديد دين', gen && gen.name);
+  header(d, isDebt ? 'وصل دين' : 'وصل تسديد دين');
   d.row('رقم الوصل', shortId(e.id), { size: 21, vsize: 24 });
   d.row('التاريخ', `${dateStr(e.at)}  ${timeStr(e.at)}`, { size: 20, vw: 700 });
   d.row(isDebt ? 'سُجّل بواسطة' : 'المستلم', e.by || '—', { size: 21, vsize: 23 });
@@ -303,8 +297,7 @@ export function debtDoc(e) {
   if (e.note) { d.head('السبب / الملاحظة', 20); d.text(e.note, { size: 21, weight: 600, lh: 1.5 }); }
   d.dash().head('الرصيد');
   d.row('رصيد الدين المسجّل الآن', money(Math.max(0, S.manualBalance(sub.id))), { size: 20, vw: 800 });
-  stateBlock(d, sub);
-  d.sig2(isDebt ? 'توقيع المشترك (إقرار)' : 'توقيع المستلم', isDebt ? 'توقيع المسجِّل' : 'توقيع المشترك');
+  if (isDebt) d.sig('توقيع المشترك (إقرار)');
   footer(d, isDebt ? 'أقرّ المشترك بالمبلغ أعلاه' : '');
   return d.done();
 }

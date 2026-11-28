@@ -3,7 +3,7 @@ import { icon } from './ui.js';
 import { sfx, haptic } from './fx.js';
 import { MONTHS } from './util.js';
 
-const HOLD_MS = 1000;   // مدة الإكمال
+const HOLD_MS = 2000;   // مدة الإكمال (ثانيتان)
 const SHOW_AT = 130;    // لا تظهر الدائرة للنقرة السريعة
 const SLOP = 14;        // حركة الإصبع المسموحة بالبكسل
 const C = 2 * Math.PI * 52;
@@ -61,7 +61,7 @@ export function initHold({ info, onDone }) {
     const { m } = i;
     el.classList.toggle('cancel', i.cancel);
     el.querySelector('b').textContent = MONTHS[m - 1];
-    el.querySelector('small').textContent = i.cancel ? 'استمر لإلغاء التسديد' : 'استمر للتسديد';
+    el.querySelector('small').textContent = i.cancel ? 'استمر ثانيتين للإلغاء' : 'استمر ثانيتين للتسديد';
     el.querySelector('.hold-ic').innerHTML = icon(i.cancel ? 'undo' : 'check');
     setP(0);
     st = { t0: performance.now(), x: e.clientX, y: e.clientY, info: i, onDone, shown: false };
