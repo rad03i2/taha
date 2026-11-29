@@ -124,7 +124,7 @@ export function home() {
       <button class="q" data-act="add-note">${icon('note')}<span>ملاحظة</span></button>
       <button class="q" data-act="go" data-to="/books">${icon('wallet')}<span>حساباتي</span></button>
     </div>
-    ${log.length ? secH('آخر النشاط', `<a class="link" href="#/log">الكل</a>`) + `<div class="card list">${log.map((l) => `<div class="li"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${timeAgo(l.at)}${l.by ? ' · ' + esc(l.by) : ''}</small></div></div>`).join('')}</div>` : ''}
+    ${log.length ? secH('آخر النشاط', `<a class="link" href="#/log">الكل</a>`) + `<div class="card list">${log.map((l) => `<div class="li tap" data-act="log-open" data-id="${l.id}"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${timeAgo(l.at)}${l.by ? ' · ' + esc(l.by) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : ''}
   </main>`;
   return { tab: 'home', html };
 }
@@ -264,7 +264,7 @@ export function subscriber({ id }) {
     const cx = any && any.deleted && any.cx ? any.cx : null; // شهر أُلغي تسديده: من ألغاه ومتى
     const who = r ? { by: r.by, at: r.at } : cx;
     return `<button class="mt ${k} tn-${S.monthTone(s, ym)} ${ym === now ? 'cur' : ''}" data-act="tile" data-id="${id}" data-ym="${ym}" data-k="${k}" data-silent="1" ${s.active === false ? 'disabled' : ''}>
-      <b>${i + 1}</b><small>${MONTHS[i]}</small>${who ? `<em class="by ${cx ? 'cx' : ''}">${cx ? '✕ ' : ''}${esc(firstName(who.by) || '—')}</em>${stampLines(who.at)}` : ''}${k === 'paid' ? icon('check', 'mt-ic') : k === 'partial' ? '<i class="mt-half"></i>' : ''}</button>`;
+      <b>${i + 1}</b><small>شهر</small>${who ? `<em class="by ${cx ? 'cx' : ''}">${cx ? '✕ ' : ''}${esc(firstName(who.by) || '—')}</em>${stampLines(who.at)}` : ''}${k === 'paid' ? icon('check', 'mt-ic') : k === 'partial' ? '<i class="mt-half"></i>' : ''}</button>`;
   }).join('');
   const debts = (S.ix().debtsBySub.get(id) || []).slice().sort((a, b) => b.at - a.at);
   const notes = S.live('notes').filter((n) => !n.special && (n.subId === id || (n.connId && n.connId === s.connectionId))).sort((a, b) => b.createdAt - a.createdAt);
@@ -279,6 +279,7 @@ export function subscriber({ id }) {
   </div>`;
   const html = appbar({ title: s.name, sub: S.pathText(s), actions: abBtn('edit-sub', 'edit', 'تعديل', `data-id="${id}"`) + abBtn('sub-menu', 'more', 'خيارات', `data-id="${id}"`), extra }) + `
   <main class="body">
+    ${d.noPrice.length ? `<div class="banner warn">${icon('alert')}<span>${d.noPrice.length} ${d.noPrice.length > 2 ? 'أشهر' : 'شهر'} غير مسددة بلا تسعيرة محددة (لا تُحسب ولا تُسدَّد): ${d.noPrice.slice(0, 6).map((m) => ymParse(m).m).join('، ')}${d.noPrice.length > 6 ? '…' : ''}. ${SY.isManager() ? 'حدّدها من «المزيد ← التسعيرات».' : 'راجع المدير.'}</span></div>` : ''}
     ${s.active === false ? `<div class="banner info">${icon('info')}<span>هذا المشترك موقوف، ولا تُحسب عليه أشهر.</span></div>` : ''}
     <div class="card sum">
       <div><small>الاشتراك الشهري</small><b>${due ? money(due) : '—'}</b></div>
@@ -526,12 +527,13 @@ export function prices() {
     const future = ym > now;
     return `<${mgr ? 'button' : 'div'} class="set prow ${o ? 'own' : ''} ${ym === now ? 'now' : ''} ${future ? 'fut' : ''}" ${mgr ? `data-act="price-edit" data-ym="${ym}"` : ''}>
       <span class="pm">${i + 1}</span>
-      <div class="grow"><b>${MONTHS[i]}</b><small>${src}</small></div>
+      <div class="grow"><b>شهر ${i + 1}</b><small>${src}</small></div>
       <strong class="${p > 0 ? '' : 'bad'}">${p > 0 ? fmtNum(p) : '—'}</strong>${mgr ? icon('edit', 'chev') : ''}</${mgr ? 'button' : 'div'}>`;
   }).join('');
   const html = appbar({ title: 'التسعيرات', sub: mgr ? 'سعر الأمبير لكل شهر' : 'سعر الأمبير لكل شهر · للاطلاع فقط', extra: hero }) + `
   <main class="body">
     <div class="card"><p class="muted sm">${mgr ? 'لكل شهر تسعيرته، وتحدّدها يدويًا لكل شهر على حدة. الشهر غير المحدد لا تُحسب له مبالغ. يمكنك تعديل أي شهر سابق. التسديدات المسجّلة سابقًا لا تتغير.' : 'هذه تسعيرة الأمبير لكل شهر للاطلاع فقط. التسعيرة يحددها المدير وحده.'}</p></div>
+    ${mgr ? `<button class="btn soft block" data-act="price-bulk" style="margin-bottom:12px">${icon('tag')}تعيين سعر لعدة أشهر دفعة واحدة</button>` : ''}
     <div class="card">
       <div class="yr"><button data-act="pyear" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${year}</b><button data-act="pyear" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
       <div class="list prices">${rows}</div>
@@ -605,7 +607,7 @@ export function more() {
 
 export function log() {
   const l = S.raw().log;
-  const html = appbar({ title: 'سجل النشاط', sub: `${l.length} عملية` }) + `<main class="body">${l.length ? `<div class="card list">${l.slice(0, 200).map((x) => `<div class="li"><span class="dot"></span><div class="grow"><b>${esc(x.text)}</b><small>${new Date(x.at).toLocaleString('en-GB')}${x.by ? ' · ' + esc(x.by) : ''}</small></div></div>`).join('')}</div>` : empty('clock', 'لا يوجد نشاط بعد', '')}</main>`;
+  const html = appbar({ title: 'سجل النشاط', sub: `${l.length} عملية` }) + `<main class="body">${l.length ? `<div class="card list">${l.slice(0, 200).map((x) => `<div class="li tap" data-act="log-open" data-id="${x.id}"><span class="dot"></span><div class="grow"><b>${esc(x.text)}</b><small>${new Date(x.at).toLocaleString('en-GB')}${x.by ? ' · ' + esc(x.by) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : empty('clock', 'لا يوجد نشاط بعد', '')}</main>`;
   return { tab: 'more', html };
 }
 

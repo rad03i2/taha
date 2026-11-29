@@ -68,15 +68,14 @@ let toastEl = null; let toastTimer = null;
 export const hideToast = () => { clearTimeout(toastTimer); if (toastEl) toastEl.classList.remove('show'); };
 export function toast(msg, opt = {}) {
   if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'toast'; document.body.appendChild(toastEl); }
-  toastEl.innerHTML = `<span>${esc(msg)}</span>${opt.undo ? `<button class="toast-undo" type="button">${icon('undo')}تراجع</button>` : ''}${opt.extra ? `<button class="toast-undo toast-extra" type="button">${icon(opt.extra.ic)}${esc(opt.extra.label)}</button>` : ''}`;
+  toastEl.innerHTML = `<span>${esc(msg)}</span>${opt.undo ? `<button class="toast-undo" type="button">${icon('undo')}تراجع</button>` : ''}${[].concat(opt.extra || []).map((x, i) => `<button class="toast-undo toast-extra" data-i="${i}" type="button">${icon(x.ic)}${esc(x.label)}</button>`).join('')}`;
   applyDigits(toastEl);
   const btn = toastEl.querySelector('.toast-undo');
   if (btn) btn.onclick = () => { clearTimeout(toastTimer); toastEl.classList.remove('show'); opt.undo(); };
-  const ex = toastEl.querySelector('.toast-extra');
-  if (ex) ex.onclick = () => { clearTimeout(toastTimer); toastEl.classList.remove('show'); opt.extra.fn(); };
+  toastEl.querySelectorAll('.toast-extra').forEach((ex) => { ex.onclick = () => { clearTimeout(toastTimer); toastEl.classList.remove('show'); [].concat(opt.extra)[+ex.dataset.i].fn(); }; });
   requestAnimationFrame(() => toastEl.classList.add('show'));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), opt.undo || opt.extra ? 6500 : 2400);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), opt.undo || opt.extra ? 2000 : 2400);
   if (opt.undo && !opt.quiet) { haptic('light'); sfx.ok(); }
 }
 

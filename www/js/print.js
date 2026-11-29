@@ -82,7 +82,7 @@ async function shareImage(canvas, name) {
 /* ───── المعاينة ───── */
 // build(color): المعاينة والصورة ملوّنتان، والطباعة الحرارية بأنماط أبيض وأسود
 export function showPreview(build, title, fname) {
-  const canvas = build(true);
+  const canvas = build(false); // الوصل بنمط الأبيض والأسود نفسه الذي يُطبع
   const pr = printerName();
   const w = openSheet(`<h3 class="sh-title">${esc(title)}</h3>
     <div class="btn-row" style="margin-top:0"><button class="btn primary grow" data-p>${icon('printer')}طباعة</button><button class="btn soft grow" data-s>${icon('upload')}صورة</button></div>
@@ -114,6 +114,15 @@ export async function printStatement(subId) {
 export async function printDebt(id) {
   const e = S.live('debts').find((x) => x.id === id); if (!e) return toast('القيد غير موجود');
   await loadFonts(); if (debtDoc(e)) showPreview((c) => debtDoc(e, { color: c }), { debt: 'وصل دين', payment: 'وصل تسديد دين', credit: 'وصل طلب مشترك', refund: 'وصل تسديد للمشترك' }[e.kind] || 'وصل', `debt-${stamp()}.png`);
+}
+// مشاركة وصل كصورة مباشرة من نافذة التسديد أو من سجل النشاط
+export async function shareReceipt(id) {
+  const rc = S.live('receipts').find((r) => r.id === id); if (!rc) return toast('الوصل غير موجود');
+  await loadFonts(); const c = payReceiptDoc(rc, { color: false }); if (c) shareImage(c, `receipt-${stamp()}.png`);
+}
+export async function shareDebt(id) {
+  const e = S.live('debts').find((x) => x.id === id); if (!e) return toast('القيد غير موجود');
+  await loadFonts(); const c = debtDoc(e, { color: false }); if (c) shareImage(c, `debt-${stamp()}.png`);
 }
 export async function printTest() { await loadFonts(); showPreview(() => testDoc(), 'طباعة تجريبية', 'test.png'); }
 

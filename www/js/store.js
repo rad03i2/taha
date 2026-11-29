@@ -132,10 +132,11 @@ export function upd(k, id, patch) {
   changed();
   return o;
 }
-export function logAct(text, subId, k) {
+export function logAct(text, subId, k, ref) {
   const e = { id: uid(), at: Date.now(), by: db.settings.user || '', text };
   if (subId) e.subId = subId;
   if (k) e.k = k;
+  if (ref) e.ref = ref; // معرّف الوصل/القيد المرتبط (لفتح تفاصيله من سجل النشاط)
   e.updatedAt = e.at;
   db.log.unshift(e);
   if (db.log.length > 400) db.log.length = 400;
@@ -252,12 +253,15 @@ export function manualBalance(subId) {
 export function debtOf(sub) {
   const I = ix(); let v = I.dc.get(sub.id);
   if (v) return v;
-  const months = sub.active === false ? [] : unpaidMonths(sub);
+  const all = sub.active === false ? [] : unpaidMonths(sub);
+  // الأشهر بلا تسعيرة لا تُحسب مبالغ ولا تُسدَّد (التسعير يدوي لكل شهر)
+  const months = all.filter((m) => monthDue(sub, m) > 0);
+  const noPrice = all.filter((m) => monthDue(sub, m) <= 0);
   const monthsAmount = months.reduce((t, m) => t + remainOf(sub, m), 0);
   const bal = manualBalance(sub.id);
   const manual = Math.max(0, bal);
   const unpaidN = months.filter((m) => monthState(sub, m) === 'unpaid').length;
-  v = { months, monthsAmount, manual, credit: Math.max(0, -bal), unpaidN, total: monthsAmount + manual };
+  v = { months, noPrice, monthsAmount, manual, credit: Math.max(0, -bal), unpaidN, total: monthsAmount + manual };
   I.dc.set(sub.id, v);
   return v;
 }
@@ -266,6 +270,7 @@ export function statusOf(sub) {
   if (sub.active === false) return { k: 'off', text: 'موقوف' };
   const d = debtOf(sub);
   const n = d.months.length;
+  if (n === 0 && d.manual === 0 && d.noPrice.length) return { k: 'nopr', text: 'بلا تسعيرة', n };
   if (n === 0 && d.manual === 0) return { k: 'paid', text: 'مسدد', n };
   if (n === 0) return { k: 'debt', text: 'دين مسجّل', n };
   if (n === 1 && d.months[0] === ymNow()) return { k: 'due', text: 'مستحق', n };
@@ -277,7 +282,7 @@ export function monthTone(sub, ym) {
   const k = monthState(sub, ym);
   if (k === 'paid') return 'green';
   if (k === 'partial') return 'blue';
-  if (k === 'unpaid') return debtOf(sub).unpaidN > 1 ? 'yellow' : 'red';
+  if (k === 'unpaid') return monthDue(sub, ym) <= 0 ? 'nopr' : debtOf(sub).unpaidN > 1 ? 'yellow' : 'red';
   return k; // before | future
 }
 
@@ -366,18 +371,19 @@ export function payAmount(subId, yms, amount) {
     const due = cur ? cur.due || 0 : dueOf(sub, ym);
     const already = cur ? cur.paid || 0 : 0;
     const need = Math.max(0, due - already);
-    if (due > 0 && (left <= 0 || need <= 0)) continue;
-    const take = due > 0 ? Math.min(left, need) : 0;
+    if (due <= 0 || left <= 0 || need <= 0) continue; // شهر بلا تسعيرة (أو مسدد) لا يُسدَّد
+    const take = Math.min(left, need);
     prev[k] = db.records[k] ? { ...db.records[k] } : null;
     db.records[k] = { id: k, subId, ym, due, paid: already + take, at: t, by, updatedAt: t, deleted: false };
     items.push({ ym, amount: take });
     left -= take;
   }
+  if (!items.length) return null;
   const total = items.reduce((a, b) => a + b.amount, 0);
   const r = add('receipts', { subId, kind: 'pay', amount: total, items, at: t });
   prev.__receipt = r.id;
   const short = Math.max(0, remainOfList(sub, list));
-  logAct(`استلام ${fmtMoney(total)} من ${sub.name}${short ? ` (يتبقى ${fmtMoney(short)})` : ''}`, subId, 'pay');
+  logAct(`استلام ${fmtMoney(total)} من ${sub.name}${short ? ` (يتبقى ${fmtMoney(short)})` : ''}`, subId, 'pay', r.id);
   changed();
   return { prev, receipt: r, total, short };
 }
@@ -394,7 +400,7 @@ export function unpayMonth(subId, ym) {
   r.deleted = true; r.updatedAt = Date.now(); r.cx = { by: db.settings.user || '', at: r.updatedAt };
   const rc = add('receipts', { subId, kind: 'cancel', amount: -(r.paid || 0), items: [{ ym, amount: -(r.paid || 0) }], at: Date.now() });
   prev.__receipt = rc.id;
-  logAct(`إلغاء تسديد شهر ${ym} — ${ix().sub.get(subId)?.name || ''}`, subId, 'cancel');
+  logAct(`إلغاء تسديد شهر ${ym} — ${ix().sub.get(subId)?.name || ''}`, subId, 'cancel', rc.id);
   changed();
   return prev;
 }
@@ -445,7 +451,7 @@ export function addDebtEntry({ subId, kind, amount, note }) {
   const d = add('debts', { subId, kind, amount, note: note || '', at: Date.now() });
   const name = ix().sub.get(subId)?.name || '';
   const T = { debt: `تسجيل دين ${fmtMoney(amount)} على ${name}`, payment: `تسديد من الدين ${fmtMoney(amount)} — ${name}`, credit: `طلب المشترك ${name}: له علينا ${fmtMoney(amount)}`, refund: `تسديد للمشترك ${name}: ${fmtMoney(amount)}` };
-  logAct(T[kind] || T.debt, subId, 'debt');
+  logAct(T[kind] || T.debt, subId, 'debt', d.id);
   return d;
 }
 
@@ -464,7 +470,7 @@ export function voidReceipt(id) {
   rc.voided = true; rc.updatedAt = t;
   const c = add('receipts', { subId: rc.subId, kind: 'cancel', amount: -rc.amount, items, at: t, ref: rc.id });
   prev.__receipt = c.id; prev.__void = rc.id;
-  logAct(`إلغاء وصل استلام ${fmtMoney(rc.amount)} — ${ix().sub.get(rc.subId)?.name || ''}`, rc.subId, 'cancel');
+  logAct(`إلغاء وصل استلام ${fmtMoney(rc.amount)} — ${ix().sub.get(rc.subId)?.name || ''}`, rc.subId, 'cancel', c.id);
   changed();
   return prev;
 }

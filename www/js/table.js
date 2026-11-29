@@ -93,6 +93,7 @@ export function mountTable(wrap, { year, onTap }) {
           // المربع كله يتلوّن: أخضر مسدد · أحمر مستحق شهر · أصفر أكثر من شهر · أزرق ناقص
           ctx.fillStyle = COL[k]; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.fill();
           if (k === 'blue' && s >= 0.9) { ctx.fillStyle = '#fff'; ctx.font = FONT(800, 12 * s); ctx.textAlign = 'center'; ctx.direction = 'ltr'; ctx.fillText(`${Math.round(S.remainOf(sub, ym) / 1000)}k`, bx + bw / 2, by + bh / 2); ctx.direction = 'rtl'; }
+        } else if (k === 'nopr') { ctx.strokeStyle = COL.ink3; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.stroke(); ctx.setLineDash([]);
         } else if (k === 'future') { ctx.strokeStyle = COL.line; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6 * s); ctx.stroke(); }
         else { ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bx + bw * 0.3, by + bh / 2); ctx.lineTo(bx + bw * 0.7, by + bh / 2); ctx.stroke(); }
       }

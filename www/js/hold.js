@@ -1,7 +1,6 @@
 // الضغط المطوّل على شهر المشترك: دائرة تقدّم في منتصف الشاشة تكتمل خلال ثانية واحدة، ثم يُنفَّذ التسديد/الإلغاء.
 import { icon } from './ui.js';
 import { sfx, haptic } from './fx.js';
-import { MONTHS } from './util.js';
 
 const HOLD_MS = 2000;   // مدة الإكمال (ثانيتان)
 const SHOW_AT = 130;    // لا تظهر الدائرة للنقرة السريعة
@@ -60,7 +59,7 @@ export function initHold({ info, onDone }) {
     ensure();
     const { m } = i;
     el.classList.toggle('cancel', i.cancel);
-    el.querySelector('b').textContent = MONTHS[m - 1];
+    el.querySelector('b').textContent = `شهر ${m}`;
     el.querySelector('small').textContent = i.cancel ? 'استمر ثانيتين للإلغاء' : 'استمر ثانيتين للتسديد';
     el.querySelector('.hold-ic').innerHTML = icon(i.cancel ? 'undo' : 'check');
     setP(0);

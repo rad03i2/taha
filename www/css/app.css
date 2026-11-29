@@ -500,3 +500,12 @@ input.vol { width: 100%; height: 36px; accent-color: var(--primary); margin: 4px
 .mt.cur { box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 65%, transparent); }
 .li.voided { opacity: .55; } .li.voided b { text-decoration: line-through; }
 .atypes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .atypes .chip { cursor: pointer; padding: 6px 12px; }
+
+/* ═════════ أشهر بلا تسعيرة + نشاط قابل للنقر ═════════ */
+.mchip.nopr span { opacity: .55; border-style: dashed; } .mchip.nopr input:disabled + span { cursor: not-allowed; }
+.mt.tn-nopr { background: transparent; border: 1.5px dashed var(--ink3); color: var(--ink3); }
+.mt.tn-nopr small { color: var(--ink3); }
+.chip.nopr { background: var(--line); color: var(--ink2); }
+.li.tap { cursor: pointer; } .li.tap:active { background: color-mix(in srgb, var(--primary) 7%, transparent); }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; } .kv:first-of-type { border-top: 0; }
+.kv span { color: var(--ink2); } .kv b { text-align: end; }

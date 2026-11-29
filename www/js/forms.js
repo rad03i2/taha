@@ -1,6 +1,6 @@
 // النماذج (النوافذ السفلية) والإجراءات
 import * as SY from './sync.js';
-import { esc, fmtNum, ymNow, ymLabel, ymAdd, ymParse, ymOf, MONTHS, normDigits, parseNum, CUR } from './util.js';
+import { esc, fmtNum, ymNow, ymLabel, ymAdd, ymParse, ymOf, ymRange, MONTHS, normDigits, parseNum, CUR } from './util.js';
 import * as S from './store.js';
 import { icon, money, openSheet, closeSheet, closeAllSheets, confirmBox, toast, hideToast, empty } from './ui.js';
 import { nav } from './nav.js';
@@ -10,8 +10,9 @@ import { PERMS } from './perms.js';
 import { startWatch, stopWatch, askPowerOnce, power } from './push.js';
 import { checkUpdate, downloadAndInstall, install, currentBuild } from './update.js';
 import { zoomBy, fitView } from './table.js';
-import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt, printerSaved, canPrintNative } from './print.js';
-const printExtra = (rid) => (rid ? { label: 'طباعة', ic: 'printer', fn: () => printReceipt(rid) } : undefined);
+import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt, printerSaved, canPrintNative, shareReceipt, shareDebt } from './print.js';
+const printExtra = (rid) => (rid ? [{ label: 'طباعة', ic: 'printer', fn: () => printReceipt(rid) }, { label: 'مشاركة', ic: 'upload', fn: () => shareReceipt(rid) }] : undefined);
+const noPriceMsg = (ym) => `الشهر ${ymLabel(ym)} ليس له تسعيرة محددة. ${SY.isManager() ? 'حدّدها من «المزيد ← التسعيرات» ثم سدّد.' : 'راجع المدير ليحدد تسعيرته.'}`;
 
 const allCabinets = () => {
   const out = [];
@@ -40,7 +41,7 @@ function promptSheet({ title, label, value = '', mode = 'text', hint = '', onSav
 const monthSel = (ym) => {
   const { y, m } = ymParse(ym); const cy = new Date().getFullYear();
   const years = []; for (let i = cy - 4; i <= cy + 1; i++) years.push(i);
-  return `<div class="two"><select name="sm">${MONTHS.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>${i + 1} · ${n}</option>`).join('')}</select>
+  return `<div class="two"><select name="sm">${MONTHS.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>شهر ${i + 1}</option>`).join('')}</select>
     <select name="sy">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></div>`;
 };
 
@@ -126,27 +127,31 @@ export function paySheet(subId, preYm) {
   // الأشهر المقدّمة: فقط ما حُدِّدت تسعيرته (التسعير يدوي لكل شهر)
   const future = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => ymAdd(ymNow(), i)).filter((m) => S.monthState(s, m) !== 'paid' && S.dueOf(s, m) > 0);
   const months = [...unpaid, ...future];
+  const billable = (m) => S.monthDue(s, m) > 0;
+  const noPrice = months.filter((m) => !billable(m));
   const due = S.dueOf(s);
-  const first = preYm && months.includes(preYm) ? preYm : unpaid[0] || future[0];
+  const first = preYm && months.includes(preYm) && billable(preYm) ? preYm : months.find(billable);
   const chip = (m) => {
+    if (!billable(m)) return `<label class="mchip nopr"><input type="checkbox" name="np" value="${m}" disabled><span>${esc(ymLabel(m))}<small>بلا تسعيرة</small></span></label>`;
     const part = S.monthState(s, m) === 'partial';
     const tag = part ? `<small>متبقي ${fmtNum(S.remainOf(s, m))}</small>` : unpaid.includes(m) ? '' : '<small>مقدّم</small>';
     return `<label class="mchip ${unpaid.includes(m) ? 'late' : ''}"><input type="checkbox" name="ym" value="${m}" ${m === first ? 'checked' : ''}><span>${esc(ymLabel(m))}${tag}</span></label>`;
   };
   const canPrint = canPrintNative();
+  const hasBillable = months.some(billable);
   const w = openSheet(`<form data-form="pay" data-id="${subId}">
     <h3 class="sh-title">تسجيل دفعة</h3>
     <div class="who">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><small>${fmtNum(s.amps)} أمبير${due ? ' · ' + money(due) + ' شهريًا' : ''}</small></div></div>
-    ${due ? '' : `<div class="banner warn">${icon('alert')}<span>سعر الأمبير غير محدد، فلن يُحسب مبلغ. حدده من «المزيد».</span></div>`}
-    ${due ? `<label class="field"><span>المبلغ المستلم (${CUR})</span><input name="amount" id="pay-amt" inputmode="decimal" autocomplete="off"></label>
-    <p class="hint" style="margin-top:-6px">يُوزَّع المبلغ تلقائيًا على الأشهر بالترتيب. ما لا يكفي شهرًا كاملًا يُسجَّل ناقصًا (أزرق) ويبقى باقيه مطلوبًا.</p>` : ''}
+    ${noPrice.length ? `<div class="banner warn">${icon('alert')}<span>${noPrice.length} ${noPrice.length > 2 ? 'أشهر' : 'شهر'} ليس لها تسعيرة محددة فلا يمكن تسديدها (تظهر معطّلة). ${SY.isManager() ? 'حدّدها من «المزيد ← التسعيرات».' : 'راجع المدير ليحددها.'}</span></div>` : ''}
+    ${hasBillable ? `<label class="field"><span>المبلغ المستلم (${CUR})</span><input name="amount" id="pay-amt" inputmode="decimal" autocomplete="off"></label>
+    <p class="hint" style="margin-top:-6px">يُوزَّع المبلغ تلقائيًا على الأشهر بالترتيب. ما لا يكفي شهرًا كاملًا يُسجَّل ناقصًا ويبقى باقيه مطلوبًا.</p>` : ''}
     <div class="field"><span>الأشهر المشمولة</span>
       <div class="mchips">${months.map(chip).join('')}</div>
-      ${unpaid.length > 1 ? `<button type="button" class="link" data-all>تحديد كل المتأخر (${unpaid.length})</button>` : ''}
+      ${unpaid.filter(billable).length > 1 ? `<button type="button" class="link" data-all>تحديد كل المتأخر (${unpaid.filter(billable).length})</button>` : ''}
     </div>
-    ${due ? `<div class="total"><span id="pay-rest-l">المطلوب للأشهر المحددة</span><b id="pay-total">${money(due)}</b></div>` : ''}
-    ${canPrint ? `<label class="permrow" style="border-top:0"><input type="checkbox" name="doprint" ${printerSaved() ? 'checked' : ''}><span class="sw"></span><div class="grow"><b>طباعة وصل واحد لكل الأشهر</b><small>بعد التسجيل مباشرة، أوقفه لتسجيل بلا طباعة</small></div></label>` : ''}
-    <button class="btn primary block lg" type="submit">${icon('check')}تسجيل الدفعة</button>
+    ${hasBillable ? `<div class="total"><span id="pay-rest-l">المطلوب للأشهر المحددة</span><b id="pay-total">${money(due)}</b></div>` : ''}
+    ${canPrint && hasBillable ? `<label class="permrow" style="border-top:0"><input type="checkbox" name="doprint" ${printerSaved() ? 'checked' : ''}><span class="sw"></span><div class="grow"><b>طباعة وصل واحد لكل الأشهر</b><small>بعد التسجيل مباشرة، أوقفه لتسجيل بلا طباعة</small></div></label>` : ''}
+    <button class="btn primary block lg" type="submit" ${hasBillable ? '' : 'disabled'}>${icon('check')}تسجيل الدفعة</button>
   </form>`, {
     onMount: (el) => {
       const form = el.querySelector('form');
@@ -167,14 +172,14 @@ export function paySheet(subId, preYm) {
       // توزيع المبلغ: نحدّد الأشهر بالترتيب (المتأخر أولًا ثم المقدّم) حتى يُستنفد المبلغ
       const autoFill = (amount) => {
         let left = amount; const sel = new Set();
-        for (const m of months) { if (left <= 0) break; const r = S.remainOf(s, m); if (r <= 0) continue; sel.add(m); left -= r; }
+        for (const m of months) { if (left <= 0) break; const r = S.remainOf(s, m); if (!billable(m) || r <= 0) continue; sel.add(m); left -= r; }
         boxes().forEach((b) => { b.checked = sel.has(b.value); });
       };
       const reset = () => { if (amt) amt.value = need() || ''; show(); };
       form.addEventListener('change', (e) => { if (e.target.name === 'ym') reset(); });
       if (amt) amt.addEventListener('input', () => { const v = parseNum(amt.value); if (v > 0) autoFill(v); show(); });
       const all = form.querySelector('[data-all]');
-      if (all) all.onclick = () => { unpaid.forEach((m) => { form.querySelector(`input[value="${m}"]`).checked = true; }); reset(); };
+      if (all) all.onclick = () => { unpaid.filter(billable).forEach((m) => { form.querySelector(`input[value="${m}"]`).checked = true; }); reset(); };
       reset();
     },
   });
@@ -186,12 +191,12 @@ forms.pay = (fd, form) => {
   const id = form.dataset.id;
   const sub = S.ix().sub.get(id);
   const wantPrint = fd.get('doprint') !== null;
-  if (!S.dueOf(sub)) { const prev = S.payMonths(id, yms); closeSheet(); toast('تم تسجيل الدفعة', { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt) }); if (wantPrint) autoPrintReceipt(prev.__receipt, true); return; }
   const total = S.totalRemain(id, yms);
   const amount = parseNum(fd.get('amount'));
   if (!(amount > 0)) return toast('اكتب المبلغ المستلم');
   if (amount > total) return toast(`المبلغ أكبر من المطلوب لكل الأشهر المتاحة (${fmtNum(total)})`);
   const r = S.payAmount(id, yms, amount);
+  if (!r) return toast(noPriceMsg(yms[0]));
   closeSheet();
   toast(r.short ? `استلمت ${fmtNum(r.total)} — يتبقى ${fmtNum(r.short)}` : `تم استلام ${fmtNum(r.total)} — ${sub.name}`, { undo: () => S.restoreRecords(r.prev), extra: printExtra(r.receipt.id) });
   if (wantPrint) autoPrintReceipt(r.receipt.id, true); // وصل واحد لكل الأشهر
@@ -199,9 +204,10 @@ forms.pay = (fd, form) => {
 function quickPay(subId) {
   const s = S.ix().sub.get(subId);
   const d = S.debtOf(s);
-  if (!d.months.length) return paySheet(subId);
+  if (!d.months.length) { if (d.noPrice.length) return toast(noPriceMsg(d.noPrice[0])); return paySheet(subId); }
   if (d.months.length === 1 && S.monthState(s, d.months[0]) === 'unpaid') {
     const prev = S.payMonths(subId, d.months);
+    if (!prev) return toast(noPriceMsg(d.months[0]));
     toast(`تم تسديد ${ymLabel(d.months[0])} — ${s.name}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt) });
   } else paySheet(subId);
 }
@@ -382,6 +388,8 @@ forms.price = (fd, form) => {
 export function holdInfo(el) {
   const { id, ym, k } = el.dataset;
   if (k === 'before' || !SY.can('pay')) return null;
+  const sb = S.ix().sub.get(id);
+  if (k !== 'paid' && sb && S.monthDue(sb, ym) <= 0) { toast(noPriceMsg(ym)); return null; } // لا نُسدّد شهرًا بلا تسعيرة
   const { m } = ymParse(ym);
   return { id, ym, m, cancel: k === 'paid' };
 }
@@ -475,10 +483,61 @@ forms.special = (fd) => {
   closeSheet(); toast('تم الحفظ في الملاحظات الخاصة');
 };
 
+/* ───────── تفاصيل نشاط (من سجل النشاط) ───────── */
+function logSheet(id) {
+  const l = S.raw().log.find((x) => x.id === id); if (!l) return;
+  const sub = l.subId ? S.ix().sub.get(l.subId) : null;
+  const near = (arr) => arr.find((x) => x.subId === l.subId && Math.abs((x.at || 0) - l.at) < 4000);
+  const rc = (l.k === 'pay' || l.k === 'cancel') ? (S.live('receipts').find((r) => r.id === l.ref) || near(S.live('receipts'))) : null;
+  const debt = l.k === 'debt' ? (S.live('debts').find((x) => x.id === l.ref) || near(S.live('debts'))) : null;
+  const when = new Date(l.at); const p = (n) => String(n).padStart(2, '0');
+  const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+  const rows = [kv('التاريخ', `${when.getFullYear()}/${p(when.getMonth() + 1)}/${p(when.getDate())} ${p(when.getHours())}:${p(when.getMinutes())}:${p(when.getSeconds())}`), kv('المنفّذ', esc(l.by || '—'))];
+  if (sub) rows.push(kv('المشترك', esc(sub.name)));
+  if (rc) {
+    (rc.items || []).forEach((it) => rows.push(kv(esc(ymLabel(it.ym)), money(Math.abs(it.amount)))));
+    rows.push(kv(rc.kind === 'cancel' ? 'المبلغ الملغى' : 'المبلغ المستلم', money(Math.abs(rc.amount))));
+    if (rc.voided) rows.push(kv('الحالة', 'وصل ملغى'));
+  }
+  if (debt) { rows.push(kv('النوع', { debt: 'دين', payment: 'تسديد دين', credit: 'طلب المشترك (له علينا)', refund: 'سدّدنا للمشترك' }[debt.kind] || 'قيد')); rows.push(kv('المبلغ', money(debt.amount))); if (debt.note) rows.push(kv('السبب', esc(debt.note))); }
+  const btn = (ic, t, act, id2, cls = 'soft') => `<button class="btn ${cls} grow" data-act="${act}" data-id="${id2}" data-close="1">${icon(ic)}${t}</button>`;
+  const acts = [];
+  if (rc) acts.push(`<div class="btn-row">${btn('printer', 'طباعة الوصل', 'print-receipt', rc.id, 'primary')}${btn('upload', 'مشاركة الوصل', 'share-receipt', rc.id)}</div>`);
+  if (debt) acts.push(`<div class="btn-row">${btn('printer', 'طباعة الوصل', 'print-debt', debt.id, 'primary')}${btn('upload', 'مشاركة الوصل', 'share-debt', debt.id)}</div>`);
+  if (sub) acts.push(`<div class="btn-row">${btn('user', 'فتح حساب المشترك', 'open-sub', sub.id)}</div>`);
+  if (l.k === 'note') acts.push(`<div class="btn-row"><button class="btn soft grow" data-act="go" data-to="/notes" data-close="1">${icon('note')}فتح الملاحظات</button></div>`);
+  openSheet(`<h3 class="sh-title">تفاصيل النشاط</h3><p class="muted pad-b" style="font-weight:700;color:var(--ink)">${esc(l.text)}</p><div>${rows.join('')}</div>${acts.join('')}`);
+}
+
+/* ───────── تعيين سعر لعدة أشهر ───────── */
+function bulkPriceSheet() {
+  const cy = new Date().getFullYear(); const years = []; for (let y = cy - 3; y <= cy + 1; y++) years.push(y);
+  const starts = S.allSubs().map((x) => x.startYM).filter(Boolean).sort();
+  const f = starts[0] || `${cy}-01`; const fp = ymParse(f); const tp = ymParse(ymNow());
+  const sel = (nm, m, y) => `<div class="two"><select name="${nm}m">${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>شهر ${i + 1}</option>`).join('')}</select><select name="${nm}y">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></div>`;
+  openSheet(`<form data-form="price-bulk"><h3 class="sh-title">تعيين سعر لعدة أشهر</h3>
+    <div class="field"><span>من</span>${sel('f', fp.m, fp.y)}</div>
+    <div class="field"><span>إلى</span>${sel('t', tp.m, tp.y)}</div>
+    <label class="field"><span>سعر الأمبير الواحد (${CUR})</span><input name="price" inputmode="decimal" placeholder="مثال: 9000" autocomplete="off" required autofocus></label>
+    <label class="permrow" style="border-top:0"><input type="checkbox" name="replace"><span class="sw"></span><div class="grow"><b>استبدال الأسعار المحددة سابقًا</b><small>موقوف: تُحدَّد الأشهر بلا تسعيرة فقط</small></div></label>
+    <button class="btn primary block lg" type="submit">${icon('check')}تعيين السعر</button></form>`);
+}
+forms['price-bulk'] = (fd) => {
+  if (!SY.isManager()) return;
+  const price = parseNum(fd.get('price')); if (!(price > 0)) return toast('اكتب سعر الأمبير');
+  const a = ymOf(fd.get('fy'), fd.get('fm')); const b = ymOf(fd.get('ty'), fd.get('tm'));
+  if (a > b) return toast('الشهر الأول بعد الأخير');
+  const list = ymRange(a, b); if (list.length > 60) return toast('المدى طويل جدًا (60 شهرًا كحد أقصى)');
+  const replace = fd.get('replace') !== null; let n = 0;
+  for (const ym of list) { if (!replace && S.priceOwn(ym)) continue; S.setPrice(ym, price); n++; }
+  closeSheet(); toast(n ? `تم تحديد سعر ${fmtNum(price)} لـ ${n} ${n > 2 ? 'أشهر' : 'شهر'}` : 'كل الأشهر المحددة لها تسعيرة أصلًا');
+};
+
 /* ───────── جدول المشتركين: تعديل ───────── */
 function monthSheet(sub, ym) {
   const k = S.monthState(sub, ym); const { y, m } = ymParse(ym);
   if (k === 'before') return toast('هذا الشهر قبل بداية حساب المشترك');
+  if (k !== 'paid' && S.monthDue(sub, ym) <= 0) return toast(noPriceMsg(ym));
   const d = `data-id="${sub.id}" data-ym="${ym}"`; const items = [];
   if (k !== 'paid') items.push(menuItem('check', k === 'partial' ? `إكمال التسديد (متبقي ${fmtNum(S.remainOf(sub, ym))})` : 'تسديد كامل', 'tbl-pay', d));
   items.push(menuItem('wallet', 'تسديد مبلغ جزئي أو مختلف', 'tbl-partial', d));
@@ -626,6 +685,7 @@ export const actions = {
     const k = S.monthState(s, ym);
     if (k === 'before') return toast('هذا الشهر قبل بداية حساب المشترك');
     if (!SY.can('pay')) return toast('ليست لديك صلاحية التسديد');
+    if (k !== 'paid' && S.monthDue(s, ym) <= 0) return toast(noPriceMsg(ym));
     if (k === 'paid') return toast('اضغط مطولًا (ثانيتين) لإلغاء تسديد هذا الشهر', { quiet: true });
     const ok = S.unpaidMonths(s).includes(ym) || [1, 2, 3].map((i) => ymAdd(ymNow(), i)).includes(ym);
     if (!ok) return toast('اضغط مطولًا (ثانيتين) لتسديد هذا الشهر مقدّمًا', { quiet: true });
@@ -647,6 +707,10 @@ export const actions = {
   },
   'notif-test': async () => { try { await power.test(); toast('اخرج من التطبيق الآن وانتظر 10 ثوانٍ'); setTimeout(() => nav.rerender(), 14000); } catch (e) { toast('هذه الميزة تحتاج التحديث الأخير'); } },
   'add-special': () => specialSheet(),
+  'log-open': (el) => logSheet(el.dataset.id),
+  'share-receipt': (el) => shareReceipt(el.dataset.id),
+  'share-debt': (el) => shareDebt(el.dataset.id),
+  'price-bulk': () => { if (SY.isManager()) bulkPriceSheet(); },
   'add-credit': (el) => debtSheet({ subId: el.dataset.id, kind: 'credit' }),
   'pay-credit': (el) => debtSheet({ subId: el.dataset.id, kind: 'refund' }),
   'debt-edit': (el) => debtEditSheet(el.dataset.id),
@@ -665,7 +729,7 @@ export const actions = {
   'tbl-zoom': (el) => zoomBy(+el.dataset.f),
   'tbl-fit': () => fitView(),
   'tbl-edit': () => { ui.tblEdit = !ui.tblEdit; nav.rerender(); },
-  'tbl-pay': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.payMonths(s.id, [el.dataset.ym]); toast(`تم تسديد ${ymLabel(el.dataset.ym)} — ${s.name}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt) }); },
+  'tbl-pay': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.payMonths(s.id, [el.dataset.ym]); if (!prev) return toast(noPriceMsg(el.dataset.ym)); toast(`تم تسديد ${ymLabel(el.dataset.ym)} — ${s.name}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt) }); },
   'tbl-partial': (el) => paySheet(el.dataset.id, el.dataset.ym),
   'tbl-cancel': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.unpayMonth(s.id, el.dataset.ym); if (prev) toast(`أُلغي تسديد ${ymLabel(el.dataset.ym)}`, { undo: () => S.restoreRecords(prev) }); },
   'print-sub': (el) => printMenu(el.dataset.id),

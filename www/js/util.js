@@ -19,7 +19,8 @@ export const ymParse = (s) => { const [y, m] = String(s).split('-').map(Number);
 export const ymIdx = (s) => { const { y, m } = ymParse(s); return y * 12 + m - 1; };
 export const ymFromIdx = (i) => ymOf(Math.floor(i / 12), (i % 12) + 1);
 export const ymAdd = (s, n) => ymFromIdx(ymIdx(s) + n);
-export const ymLabel = (s) => { const { y, m } = ymParse(s); return `${MONTHS[m - 1]} ${y}`; };
+// الأشهر بأرقام: «2026 / شهر 11»
+export const ymLabel = (s) => { const { y, m } = ymParse(s); return `${y} / شهر ${m}`; };
 export const ymRange = (a, b) => { const r = []; for (let i = ymIdx(a); i <= ymIdx(b); i++) r.push(ymFromIdx(i)); return r; };
 
 // تحويل الأرقام العربية/الفارسية إلى لاتينية للتحليل
