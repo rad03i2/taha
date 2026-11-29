@@ -80,40 +80,42 @@ async function shareImage(canvas, name) {
 }
 
 /* ───── المعاينة ───── */
-export function showPreview(canvas, title, fname) {
+// build(color): المعاينة والصورة ملوّنتان، والطباعة الحرارية بأنماط أبيض وأسود
+export function showPreview(build, title, fname) {
+  const canvas = build(true);
   const pr = printerName();
   const w = openSheet(`<h3 class="sh-title">${esc(title)}</h3>
     <div class="btn-row" style="margin-top:0"><button class="btn primary grow" data-p>${icon('printer')}طباعة</button><button class="btn soft grow" data-s>${icon('upload')}صورة</button></div>
     <p class="hint" style="text-align:center">${pr ? `الطابعة: <b>${esc(pr)}</b>` : 'لم تُحدَّد طابعة بعد'} · <button class="link" data-ch style="padding:0">${pr ? 'تغيير' : 'اختيار'}</button></p>
     <div class="paper"></div>`, { tall: true });
   w.querySelector('.paper').appendChild(canvas);
-  w.querySelector('[data-p]').onclick = () => doPrint(canvas);
+  w.querySelector('[data-p]').onclick = () => doPrint(build(false));
   w.querySelector('[data-s]').onclick = () => shareImage(canvas, fname || 'receipt.png');
-  w.querySelector('[data-ch]').onclick = () => pickPrinter(() => { closeSheet(); showPreview(canvas, title, fname); });
+  w.querySelector('[data-ch]').onclick = () => pickPrinter(() => { closeSheet(); showPreview(build, title, fname); });
 }
 
 const stamp = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
 
 export async function printReceipt(id) {
   const rc = S.live('receipts').find((r) => r.id === id); if (!rc) return toast('الوصل غير موجود');
-  await loadFonts(); const c = payReceiptDoc(rc); if (!c) return toast('تعذّر إنشاء الوصل');
-  showPreview(c, rc.kind === 'cancel' ? 'وصل إلغاء تسديد' : 'وصل استلام', `receipt-${stamp()}.png`);
+  await loadFonts(); if (!payReceiptDoc(rc)) return toast('تعذّر إنشاء الوصل');
+  showPreview((c) => payReceiptDoc(rc, { color: c }), rc.kind === 'cancel' ? 'وصل إلغاء تسديد' : 'وصل استلام', `receipt-${stamp()}.png`);
 }
 // طباعة مباشرة بلا معاينة (بعد التسديد المطوّل) إن كانت الطابعة محددة والطباعة التلقائية مفعّلة
-export async function autoPrintReceipt(id) {
-  if (S.settings().autoPrint === false || !canPrintNative() || !printerSaved()) return;
+export async function autoPrintReceipt(id, force = false) {
+  if ((!force && S.settings().autoPrint === false) || !canPrintNative() || !printerSaved()) return;
   const rc = S.live('receipts').find((r) => r.id === id); if (!rc) return;
-  await loadFonts(); const c = payReceiptDoc(rc); if (c) doPrint(c, { silent: true });
+  await loadFonts(); const c = payReceiptDoc(rc, { color: false }); if (c) doPrint(c, { silent: true });
 }
 export async function printStatement(subId) {
   const sub = S.ix().sub.get(subId); if (!sub) return;
-  await loadFonts(); showPreview(statementDoc(sub), 'كشف حساب المشترك', `statement-${stamp()}.png`);
+  await loadFonts(); showPreview((c) => statementDoc(sub, { color: c }), 'كشف حساب المشترك', `statement-${stamp()}.png`);
 }
 export async function printDebt(id) {
   const e = S.live('debts').find((x) => x.id === id); if (!e) return toast('القيد غير موجود');
-  await loadFonts(); const c = debtDoc(e); if (c) showPreview(c, e.kind === 'debt' ? 'وصل دين' : 'وصل تسديد دين', `debt-${stamp()}.png`);
+  await loadFonts(); if (debtDoc(e)) showPreview((c) => debtDoc(e, { color: c }), { debt: 'وصل دين', payment: 'وصل تسديد دين', credit: 'وصل طلب مشترك', refund: 'وصل تسديد للمشترك' }[e.kind] || 'وصل', `debt-${stamp()}.png`);
 }
-export async function printTest() { await loadFonts(); showPreview(testDoc(), 'طباعة تجريبية', 'test.png'); }
+export async function printTest() { await loadFonts(); showPreview(() => testDoc(), 'طباعة تجريبية', 'test.png'); }
 
 // قائمة «طباعة الوصل» في شاشة المشترك
 export function printMenu(subId) {
@@ -124,6 +126,6 @@ export function printMenu(subId) {
   openSheet(`<h3 class="sh-title">طباعة وصل — ${esc(sub.name)}</h3><div class="menu">
     ${item('list', 'كشف حساب المشترك', 'الأشهر غير المسددة والديون وآخر الدفعات وتقويم السنة', 'print-statement', `data-id="${subId}"`)}
     ${last ? item('check', last.kind === 'cancel' ? 'وصل آخر عملية (إلغاء)' : 'وصل آخر دفعة', `${_m(Math.abs(last.amount))}`, 'print-receipt', `data-id="${last.id}"`) : ''}
-    ${lastDebt ? item('wallet', lastDebt.kind === 'debt' ? 'وصل آخر دين' : 'وصل آخر تسديد دين', `${_m(lastDebt.amount)}`, 'print-debt', `data-id="${lastDebt.id}"`) : ''}
+    ${lastDebt ? item('wallet', { debt: 'وصل آخر دين', payment: 'وصل آخر تسديد دين', credit: 'وصل آخر طلب للمشترك', refund: 'وصل آخر تسديد للمشترك' }[lastDebt.kind] || 'وصل آخر قيد', `${_m(lastDebt.amount)}`, 'print-debt', `data-id="${lastDebt.id}"`) : ''}
   </div>`);
 }

@@ -243,8 +243,10 @@ export function unpaidMonths(sub) {
   if (ymIdx(start) > ymIdx(now)) return [];
   return ymRange(start, now).filter((m) => { const k = monthState(sub, m); return k === 'unpaid' || k === 'partial'; });
 }
+// رصيد القيود اليدوية: موجب = على المشترك، سالب = للمشترك علينا.
+// debt: دين عليه (+) · payment: سدّد من دينه (−) · credit: طلب المشترك، له علينا (−) · refund: سدّدنا له (+)
 export function manualBalance(subId) {
-  return (ix().debtsBySub.get(subId) || []).reduce((t, d) => t + (d.kind === 'payment' ? -d.amount : d.amount), 0);
+  return (ix().debtsBySub.get(subId) || []).reduce((t, d) => t + (d.kind === 'payment' || d.kind === 'credit' ? -d.amount : d.amount), 0);
 }
 // مخزَّنة لكل نسخة من الفهرس (تُمسح تلقائيًا عند أي تغيير) لأن الشاشات تستدعيها آلاف المرات
 export function debtOf(sub) {
@@ -252,8 +254,10 @@ export function debtOf(sub) {
   if (v) return v;
   const months = sub.active === false ? [] : unpaidMonths(sub);
   const monthsAmount = months.reduce((t, m) => t + remainOf(sub, m), 0);
-  const manual = Math.max(0, manualBalance(sub.id));
-  v = { months, monthsAmount, manual, total: monthsAmount + manual };
+  const bal = manualBalance(sub.id);
+  const manual = Math.max(0, bal);
+  const unpaidN = months.filter((m) => monthState(sub, m) === 'unpaid').length;
+  v = { months, monthsAmount, manual, credit: Math.max(0, -bal), unpaidN, total: monthsAmount + manual };
   I.dc.set(sub.id, v);
   return v;
 }
@@ -266,6 +270,15 @@ export function statusOf(sub) {
   if (n === 0) return { k: 'debt', text: 'دين مسجّل', n };
   if (n === 1 && d.months[0] === ymNow()) return { k: 'due', text: 'مستحق', n };
   return { k: 'debt', text: n === 2 ? 'متأخر شهران' : `متأخر ${n} ${n > 10 ? 'شهرًا' : n > 2 ? 'أشهر' : 'شهر'}`, n };
+}
+
+// لون مربع الشهر: أخضر مسدد · أزرق ناقص · أحمر مستحق شهر واحد · أصفر مستحق أكثر من شهر
+export function monthTone(sub, ym) {
+  const k = monthState(sub, ym);
+  if (k === 'paid') return 'green';
+  if (k === 'partial') return 'blue';
+  if (k === 'unpaid') return debtOf(sub).unpaidN > 1 ? 'yellow' : 'red';
+  return k; // before | future
 }
 
 export function stats(subs, ym = ymNow()) {
@@ -325,13 +338,13 @@ export function addAmpsNote({ subId, from, to, text = '', auto = false }) {
   return n;
 }
 
-export function addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId, no, note }) {
+export function addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId, no, note, ampType }) {
   let conn = connectionId ? ix().conn.get(connectionId) : null;
   if (!conn) {
     const phaseId = ix().cab.get(cabinetId)?.phaseId;
     conn = add('connections', { cabinetId, no: no || nextNo(phaseId), state: 'ok' });
   }
-  const sub = add('subscribers', { connectionId: conn.id, name, amps: amps || 0, phone: phone || '', startYM: startYM || ymNow(), active: true, note: note || '' });
+  const sub = add('subscribers', { connectionId: conn.id, name, amps: amps || 0, phone: phone || '', startYM: startYM || ymNow(), active: true, note: note || '', ampType: ampType || '' });
   logAct(connectionId ? `إضافة شريك على الجوزة ${conn.no}: ${name}` : `إضافة مشترك: ${name} (جوزة ${conn.no})`, sub.id, 'sub');
   return sub;
 }
@@ -390,6 +403,9 @@ export function restoreRecords(prev) {
     if (k === '__receipt') {
       const rc = db.receipts.find((x) => x.id === v);
       if (rc) { rc.deleted = true; rc.updatedAt = Date.now(); }
+    } else if (k === '__void') {
+      const rc = db.receipts.find((x) => x.id === v);
+      if (rc) { rc.voided = false; rc.updatedAt = Date.now(); }
     } else if (v) db.records[k] = { ...v, updatedAt: Date.now() };
     else if (db.records[k]) { db.records[k].deleted = true; db.records[k].updatedAt = Date.now(); }
   }
@@ -428,8 +444,37 @@ export function monthReport(ym) {
 export function addDebtEntry({ subId, kind, amount, note }) {
   const d = add('debts', { subId, kind, amount, note: note || '', at: Date.now() });
   const name = ix().sub.get(subId)?.name || '';
-  logAct(kind === 'debt' ? `تسجيل دين ${fmtMoney(amount)} على ${name}` : `تسديد من الدين ${fmtMoney(amount)} — ${name}`, subId, 'debt');
+  const T = { debt: `تسجيل دين ${fmtMoney(amount)} على ${name}`, payment: `تسديد من الدين ${fmtMoney(amount)} — ${name}`, credit: `طلب المشترك ${name}: له علينا ${fmtMoney(amount)}`, refund: `تسديد للمشترك ${name}: ${fmtMoney(amount)}` };
+  logAct(T[kind] || T.debt, subId, 'debt');
   return d;
+}
+
+// إلغاء وصل استلام كامل (بالخطأ): يخصم مبالغه من أشهره ويُنشئ وصل إلغاء، ويمكن التراجع عنه
+export function voidReceipt(id) {
+  const rc = db.receipts.find((r) => r.id === id && !r.deleted);
+  if (!rc || rc.kind !== 'pay' || rc.voided) return null;
+  const t = Date.now(); const prev = {}; const items = [];
+  for (const it of rc.items || []) {
+    const k = `${rc.subId}|${it.ym}`; const cur = rec(rc.subId, it.ym); if (!cur || !(it.amount > 0)) continue;
+    prev[k] = { ...db.records[k] };
+    const paid = Math.max(0, (cur.paid || 0) - it.amount);
+    if (paid <= 0) { cur.paid = 0; cur.deleted = true; cur.cx = { by: db.settings.user || '', at: t }; } else cur.paid = paid;
+    cur.updatedAt = t; items.push({ ym: it.ym, amount: -it.amount });
+  }
+  rc.voided = true; rc.updatedAt = t;
+  const c = add('receipts', { subId: rc.subId, kind: 'cancel', amount: -rc.amount, items, at: t, ref: rc.id });
+  prev.__receipt = c.id; prev.__void = rc.id;
+  logAct(`إلغاء وصل استلام ${fmtMoney(rc.amount)} — ${ix().sub.get(rc.subId)?.name || ''}`, rc.subId, 'cancel');
+  changed();
+  return prev;
+}
+
+// الأنواع الجاهزة للأمبير + كل ما كُتب عند المشتركين (قائمة مفتوحة تتسع تلقائيًا)
+export const AMP_TYPES = ['ذهبي', 'عادي', 'مقطوع'];
+export function ampTypes() {
+  const set = new Set(AMP_TYPES);
+  for (const s of ix().sub.values()) if (s.ampType) set.add(s.ampType);
+  return [...set];
 }
 
 export function removeEntity(kind, id) {

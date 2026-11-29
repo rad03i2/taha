@@ -33,7 +33,7 @@ export function mountTable(wrap, { year, onTap }) {
   const canvas = wrap.querySelector('canvas'); const ctx = canvas.getContext('2d');
   const cs = getComputedStyle(document.documentElement);
   const col = (n) => cs.getPropertyValue(n).trim() || '#888';
-  const COL = { bg: col('--surface'), bg2: col('--surface2'), line: col('--line'), ink: col('--ink'), ink2: col('--ink2'), ink3: col('--ink3'), pri: col('--primary'), ok: '#138A4B', bad: '#D12B2B', nav: col('--nav2'), amber: col('--amber') };
+  const COL = { bg: col('--surface'), bg2: col('--surface2'), line: col('--line'), ink: col('--ink'), ink2: col('--ink2'), ink3: col('--ink3'), pri: col('--primary'), green: '#138A4B', red: '#D12B2B', yellow: '#F2B01E', blue: '#2563EB', nav: col('--nav2'), amber: col('--amber') };
   let W = 0; let H = 0; let data = buildRows(); let raf = 0; let dirty = true;
 
   const size = () => {
@@ -87,14 +87,13 @@ export function mountTable(wrap, { year, onTap }) {
       for (let m = 0; m < 12; m++) {
         const xr = W - FW * s - m * CW * s + T.panX; const xl = xr - CW * s;
         if (xr < 0 || xl > mAvail) continue;
-        const ym = `${year}-${String(m + 1).padStart(2, '0')}`; const k = S.monthState(sub, ym);
-        const pad = 3 * s; const bx = xl + pad; const by = y0 + pad; const bw = CW * s - 2 * pad; const bh = rh - 2 * pad;
-        if (k === 'paid') { ctx.fillStyle = COL.ok; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6 * s); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, 3 * s); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; checkPath(bx + bw / 2, by + bh / 2, Math.min(bw, bh)); ctx.stroke(); }
-        else if (k === 'partial') {
-          ctx.fillStyle = COL.bad; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6 * s); ctx.fill();
-          if (s >= 0.9) { ctx.fillStyle = '#fff'; ctx.font = FONT(800, 12 * s); ctx.textAlign = 'center'; ctx.direction = 'ltr'; ctx.fillText(`${Math.round(S.remainOf(sub, ym) / 1000)}k`, bx + bw / 2, by + bh / 2); ctx.direction = 'rtl'; }
-        } else if (k === 'unpaid') { ctx.fillStyle = COL.ink3; ctx.globalAlpha = 0.3; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6 * s); ctx.fill(); ctx.globalAlpha = 1; }
-        else if (k === 'future') { ctx.strokeStyle = COL.line; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6 * s); ctx.stroke(); }
+        const ym = `${year}-${String(m + 1).padStart(2, '0')}`; const k = S.monthTone(sub, ym);
+        const pad = 1.5 * s; const bx = xl + pad; const by = y0 + pad; const bw = CW * s - 2 * pad; const bh = rh - 2 * pad;
+        if (COL[k]) {
+          // المربع كله يتلوّن: أخضر مسدد · أحمر مستحق شهر · أصفر أكثر من شهر · أزرق ناقص
+          ctx.fillStyle = COL[k]; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.fill();
+          if (k === 'blue' && s >= 0.9) { ctx.fillStyle = '#fff'; ctx.font = FONT(800, 12 * s); ctx.textAlign = 'center'; ctx.direction = 'ltr'; ctx.fillText(`${Math.round(S.remainOf(sub, ym) / 1000)}k`, bx + bw / 2, by + bh / 2); ctx.direction = 'rtl'; }
+        } else if (k === 'future') { ctx.strokeStyle = COL.line; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6 * s); ctx.stroke(); }
         else { ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bx + bw * 0.3, by + bh / 2); ctx.lineTo(bx + bw * 0.7, by + bh / 2); ctx.stroke(); }
       }
       ctx.restore();

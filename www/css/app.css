@@ -484,3 +484,19 @@ input.vol { width: 100%; height: 36px; accent-color: var(--primary); margin: 4px
 .lg.ok { background: #138A4B; border-color: #138A4B; } .lg.bad { background: #D12B2B; border-color: #D12B2B; } .lg.shade { background: var(--ink3); border-color: transparent; opacity: .4; }
 .tbl-wrap { margin: 0 8px; border-radius: 16px; overflow: hidden; box-shadow: var(--sh); background: var(--surface); }
 .tbl-wrap canvas { display: block; touch-action: none; }
+
+/* ═════════ ألوان مربعات الأشهر: المربع كله يتلوّن ═════════ */
+:root { --c-green: #138A4B; --c-red: #D12B2B; --c-yellow: #F2B01E; --c-blue: #2563EB; }
+.lg.c-green { background: var(--c-green); border-color: var(--c-green); } .lg.c-red { background: var(--c-red); border-color: var(--c-red); }
+.lg.c-yellow { background: var(--c-yellow); border-color: var(--c-yellow); } .lg.c-blue { background: var(--c-blue); border-color: var(--c-blue); }
+.mt.tn-green { background: var(--c-green); border-color: var(--c-green); color: #fff; }
+.mt.tn-red { background: var(--c-red); border-color: var(--c-red); color: #fff; }
+.mt.tn-yellow { background: var(--c-yellow); border-color: var(--c-yellow); color: #3A2A00; }
+.mt.tn-blue { background: var(--c-blue); border-color: var(--c-blue); color: #fff; }
+.mt[class*="tn-green"] small, .mt.tn-green .by, .mt.tn-green .at, .mt.tn-red small, .mt.tn-red .by, .mt.tn-red .at, .mt.tn-blue small, .mt.tn-blue .by, .mt.tn-blue .at { color: #fff; }
+.mt.tn-yellow small, .mt.tn-yellow .by, .mt.tn-yellow .at { color: #3A2A00; }
+.mt.tn-red .by.cx { color: #fff; opacity: .95; }
+.mt .mt-ic, .mt .mt-half { display: none; }
+.mt.cur { box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 65%, transparent); }
+.li.voided { opacity: .55; } .li.voided b { text-decoration: line-through; }
+.atypes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .atypes .chip { cursor: pointer; padding: 6px 12px; }

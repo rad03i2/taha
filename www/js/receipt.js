@@ -16,7 +16,8 @@ export async function loadFonts() {
 }
 
 class Doc {
-  constructor() {
+  constructor(color = false) {
+    this.color = color;
     this.H = 4200;
     this.c = document.createElement('canvas'); this.c.width = W; this.c.height = this.H;
     this.x = this.c.getContext('2d', { willReadFrequently: true });
@@ -97,43 +98,48 @@ class Doc {
     x.direction = 'rtl'; this.y = top + h + 8; return this;
   }
   // شبكة أشهر السنة: 6 × 2
+  // خلية شهر: الملوّن للمعاينة والصورة، وأنماط بالأبيض والأسود للطباعة الحرارية
+  cell(x, cx, cy, w, h, tone, num, fs = 22) {
+    const C = { green: '#138A4B', red: '#D12B2B', yellow: '#F2B01E', blue: '#2563EB' };
+    x.save();
+    let numCol = '#000';
+    if (this.color && C[tone]) {
+      x.fillStyle = C[tone]; x.beginPath(); x.roundRect(cx, cy, w, h, 9); x.fill();
+      numCol = tone === 'yellow' ? '#3A2A00' : '#fff';
+    } else if (tone === 'green') { x.beginPath(); x.roundRect(cx, cy, w, h, 9); x.fill(); numCol = '#fff'; }
+    else if (tone === 'blue') { x.lineWidth = 3; x.beginPath(); x.roundRect(cx + 1.5, cy + 1.5, w - 3, h - 3, 9); x.stroke(); x.beginPath(); x.rect(cx + 2, cy + h / 2 + 4, w - 4, h / 2 - 6); x.fill(); }
+    else if (tone === 'red') { x.lineWidth = 4; x.beginPath(); x.roundRect(cx + 2, cy + 2, w - 4, h - 4, 9); x.stroke(); }
+    else if (tone === 'yellow') {
+      x.lineWidth = 4; x.beginPath(); x.roundRect(cx + 2, cy + 2, w - 4, h - 4, 9); x.stroke();
+      x.save(); x.beginPath(); x.roundRect(cx + 3, cy + 3, w - 6, h - 6, 7); x.clip(); x.lineWidth = 2;
+      for (let k = -h; k < w; k += 9) { x.beginPath(); x.moveTo(cx + k, cy + h); x.lineTo(cx + k + h, cy); x.stroke(); }
+      x.restore();
+    } else { x.lineWidth = 2; x.setLineDash([4, 4]); x.beginPath(); x.roundRect(cx + 1, cy + 1, w - 2, h - 2, 9); x.stroke(); x.setLineDash([]); }
+    this.font(800, fs); x.textAlign = 'center'; x.direction = 'ltr';
+    const ny = tone === 'blue' && !this.color ? cy + 27 : cy + h / 2 + 8;
+    if (!this.color && tone === 'yellow') { x.strokeStyle = '#fff'; x.lineWidth = 6; x.strokeText(String(num), cx + w / 2, ny); }
+    x.fillStyle = (tone === 'blue' && !this.color) ? '#000' : numCol; x.fillText(String(num), cx + w / 2, ny);
+    x.restore();
+  }
+  // شبكة أشهر السنة: 6 × 2 مع مفتاح الألوان
   year(sub, year) {
     const x = this.x; const cw = 56; const gap = 4; const ch = 46; const top0 = this.y + 4;
     const start = (W - (6 * cw + 5 * gap)) / 2;
     for (let i = 0; i < 12; i++) {
-      const ym = `${year}-${p2(i + 1)}`; const k = S.monthState(sub, ym);
+      const tone = S.monthTone(sub, `${year}-${p2(i + 1)}`);
       const col = i % 6; const row = Math.floor(i / 6);
-      const cx = W - start - col * (cw + gap) - cw; const cy = top0 + row * (ch + gap);
-      x.save();
-      if (k === 'paid') { x.beginPath(); x.roundRect(cx, cy, cw, ch, 9); x.fill(); x.fillStyle = '#fff'; }
-      else if (k === 'partial') { x.lineWidth = 3; x.beginPath(); x.roundRect(cx, cy, cw, ch, 9); x.stroke(); x.beginPath(); x.rect(cx + 1.5, cy + ch / 2 + 4, cw - 3, ch / 2 - 5.5); x.fill(); }
-      else if (k === 'unpaid') { x.lineWidth = 4; x.beginPath(); x.roundRect(cx + 1, cy + 1, cw - 2, ch - 2, 9); x.stroke(); }
-      else { x.lineWidth = 2; x.setLineDash([4, 4]); x.beginPath(); x.roundRect(cx + 1, cy + 1, cw - 2, ch - 2, 9); x.stroke(); x.setLineDash([]); }
-      this.font(800, 22); x.textAlign = 'center'; x.direction = 'ltr';
-      const numY = k === 'partial' ? cy + 27 : cy + ch / 2 + 8;
-      if (k === 'partial') { x.fillStyle = '#000'; }
-      x.fillText(String(i + 1), cx + cw / 2, numY);
-      x.restore();
+      this.cell(x, W - start - col * (cw + gap) - cw, top0 + row * (ch + gap), cw, ch, tone, i + 1);
     }
     this.y = top0 + 2 * ch + gap + 8;
-    // مفتاح الرموز
-    const items = [['paid', 'مسدد'], ['partial', 'ناقص'], ['unpaid', 'غير مسدد'], ['off', 'خارج المدة']];
-    let rx = W - M;
-    this.font(600, 17); x.textAlign = 'right';
-    for (const [k, t] of items) {
-      const bx = rx - 16; const by = this.y + 3;
-      x.save();
-      if (k === 'paid') { x.fillRect(bx, by, 16, 16); }
-      else if (k === 'partial') { x.lineWidth = 2; x.strokeRect(bx + 1, by + 1, 14, 14); x.fillRect(bx + 1, by + 9, 14, 6); }
-      else if (k === 'unpaid') { x.lineWidth = 3; x.strokeRect(bx + 1.5, by + 1.5, 13, 13); }
-      else { x.lineWidth = 2; x.setLineDash([3, 3]); x.strokeRect(bx + 1, by + 1, 14, 14); }
-      x.restore();
-      x.direction = 'rtl'; x.textAlign = 'right';
-      const tw = this.width(t, 600, 17);
-      this.font(600, 17); x.fillText(t, bx - 6, this.y + 17);
-      rx = bx - 6 - tw - 12;
-    }
-    this.y += 28; return this;
+    const items = [['green', 'مسدد'], ['red', 'مستحق شهر'], ['yellow', 'مستحق أكثر من شهر'], ['blue', 'ناقص (مبلغ غير كافٍ)']];
+    this.font(600, 17);
+    items.forEach(([tone, t], idx) => {
+      const col = idx % 2; const row = Math.floor(idx / 2);
+      const bx = col === 0 ? W - M - 22 : W / 2 - 4 - 22; const by = this.y + row * 26;
+      this.cell(x, bx, by, 22, 20, tone, '', 1);
+      x.direction = 'rtl'; x.textAlign = 'right'; this.font(600, 17); x.fillStyle = '#000'; x.fillText(t, bx - 6, by + 16);
+    });
+    this.y += 56; return this;
   }
   sig(label, w = 165) {
     const x = this.x; this.y += 30;
@@ -178,14 +184,13 @@ const dmy = (ts) => { const d = new Date(ts); return `${d.getDate()}/${d.getMont
 const hm = (ts) => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
 
 function header(d, title) { d.zig().logo('حسابات المولدة').gap(2).band(title); }
-function subBlock(d, sub, ym) {
+function subBlock(d, sub, ym, { noPrice = false } = {}) {
   const { gen } = S.pathOf(sub);
   d.text(sub.name, { size: 28, weight: 800, lh: 1.3 });
   d.gap(2);
   d.row('الموقع', locShort(sub), { size: 21, vsize: 22 });
   d.row('الأمبيرات', fmtNum(sub.amps), { size: 21, vsize: 24 });
-  const pr = S.priceFor(ym || ymNow(), gen && gen.id);
-  d.row(ym ? `سعر الأمبير (${monthNum(ym)})` : 'سعر الأمبير', pr > 0 ? money(pr) : 'غير محدد', { size: 20, vw: 800 });
+  if (!noPrice) { const pr = S.priceFor(ym || ymNow(), gen && gen.id); d.row(ym ? `سعر الأمبير (${monthNum(ym)})` : 'سعر الأمبير', pr > 0 ? money(pr) : 'غير محدد', { size: 20, vw: 800 }); }
   if (sub.phone) d.row('الهاتف', sub.phone, { size: 20 });
   return gen;
 }
@@ -203,20 +208,47 @@ function paidUpTo(subId, ym, at) {
   return t;
 }
 
+// وصل واحد لعدة أشهر: عدد الأشهر لكل سنة، وسعر الأمبير وعدد الأمبيرات لكل شهر، والمبلغ الكلي
+function multiMonths(d, sub, rc, items) {
+  const x = d.x; const gen = S.pathOf(sub).gen;
+  const byYear = {}; items.forEach((it) => { const y = ymParse(it.ym).y; byYear[y] = (byYear[y] || 0) + 1; });
+  d.dash().head(`الأشهر المسدَّدة (${items.length})`);
+  for (const [y, n] of Object.entries(byYear)) d.row(`سنة ${y}`, `${n} ${n > 10 ? 'شهرًا' : n > 2 ? 'أشهر' : n === 2 ? 'شهران' : 'شهر'}`, { size: 20, vw: 800 });
+  d.dash();
+  d.font(700, 16); x.textAlign = 'right'; x.fillText('الشهر', W - M, d.y + 16); x.fillText('أمب', 205, d.y + 16); x.fillText('السعر', 150, d.y + 16); x.textAlign = 'left'; x.fillText('المستقطع', M, d.y + 16); d.y += 24;
+  let remSum = 0;
+  for (const it of items) {
+    const r = S.recAny(sub.id, it.ym); const due = r ? r.due || 0 : S.dueOf(sub, it.ym);
+    const pr = S.priceFor(it.ym, gen && gen.id) || (sub.amps ? Math.round(due / sub.amps) : 0);
+    const rem = Math.max(0, due - paidUpTo(sub.id, it.ym, rc.at));
+    d.font(800, 19); x.textAlign = 'right'; x.fillText(monthNum(it.ym), W - M, d.y + 20);
+    x.direction = 'ltr'; d.font(700, 19); x.textAlign = 'right'; x.fillText(fmtNum(sub.amps), 205, d.y + 20); x.fillText(fmtNum(pr), 150, d.y + 20);
+    d.font(800, 20); x.textAlign = 'left'; x.fillText(fmtNum(Math.abs(it.amount)), M, d.y + 20); x.direction = 'rtl';
+    d.y += 28;
+    if (rem > 0) { remSum += rem; d.text(`ناقص — المتبقي ${money(rem)}`, { size: 16, weight: 700, lh: 1.3 }); }
+    x.save(); x.lineWidth = 1; x.setLineDash([2, 4]); x.beginPath(); x.moveTo(M, d.y); x.lineTo(W - M, d.y); x.stroke(); x.restore(); d.y += 4;
+  }
+  d.solid(2, 4);
+  d.amount('المبلغ الكلي المستلم', Math.abs(rc.amount));
+  if (remSum > 0) d.row('المتبقي على هذه الأشهر', money(remSum), { size: 20, vw: 800 });
+}
+
 /* ───── وصل استلام (للأشهر المسدَّدة في هذا الوصل فقط) ───── */
-export function payReceiptDoc(rc) {
+export function payReceiptDoc(rc, { color = false } = {}) {
   const sub = S.ix().sub.get(rc.subId); if (!sub) return null;
   const cancel = rc.kind === 'cancel';
   const items = rc.items && rc.items.length ? rc.items : [];
   const firstYm = items.length ? items[0].ym : ymNow();
-  const d = new Doc();
+  const d = new Doc(color);
   header(d, cancel ? 'وصل إلغاء تسديد' : 'وصل استلام');
   d.row('رقم الوصل', shortId(rc.id), { size: 21, vsize: 24 });
   d.row('التاريخ', `${dateStr(rc.at)}  ${timeStr(rc.at)}`, { size: 20, vw: 700 });
   d.row('المستلم', rc.by || 'غير معروف', { size: 21, vsize: 23 });
   d.dash();
-  subBlock(d, sub, firstYm);
-  for (const it of items) {
+  const multi = items.length > 1 && !cancel;
+  subBlock(d, sub, firstYm, { noPrice: multi });
+  if (multi) multiMonths(d, sub, rc, items);
+  else for (const it of items) {
     const r = S.recAny(sub.id, it.ym); const due = r ? r.due || 0 : S.dueOf(sub, it.ym);
     const rem = Math.max(0, due - paidUpTo(sub.id, it.ym, rc.at));
     d.dash().head(`الشهر: ${monthNum(it.ym)}`);
@@ -226,8 +258,7 @@ export function payReceiptDoc(rc) {
     d.row(cancel ? 'المبلغ الملغى' : 'المبلغ المستقطع', money(Math.abs(it.amount)), { size: 20, vw: 800 });
     d.row('المتبقي', money(rem), { size: 20, vw: 800 });
   }
-  d.solid(2, 4);
-  d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount));
+  if (!multi) { d.solid(2, 4); d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount)); }
   const y = ymParse(firstYm).y;
   d.dash().head(`أشهر سنة ${y}`).year(sub, y);
   footer(d, 'يُحتفظ بهذا الوصل لإثبات الدفع');
@@ -235,8 +266,8 @@ export function payReceiptDoc(rc) {
 }
 
 /* ───── كشف حساب المشترك ───── */
-export function statementDoc(sub) {
-  const d = new Doc(); const now = Date.now(); const cur = ymNow();
+export function statementDoc(sub, { color = false } = {}) {
+  const d = new Doc(color); const now = Date.now(); const cur = ymNow();
   header(d, 'كشف حساب');
   d.row('التاريخ', `${dateStr(now)}  ${timeStr(now)}`, { size: 20, vw: 700 });
   d.row('أعدّه', who() || '—', { size: 21, vsize: 23 });
@@ -282,23 +313,24 @@ export function statementDoc(sub) {
 }
 
 /* ───── وصل دين / تسديد دين ───── */
-export function debtDoc(e) {
+export function debtDoc(e, { color = false } = {}) {
   const sub = S.ix().sub.get(e.subId); if (!sub) return null;
-  const isDebt = e.kind === 'debt';
-  const d = new Doc();
-  header(d, isDebt ? 'وصل دين' : 'وصل تسديد دين');
+  const isDebt = e.kind === 'debt' || e.kind === 'refund';
+  const TT = { debt: 'وصل دين', payment: 'وصل تسديد دين', credit: 'وصل طلب مشترك', refund: 'وصل تسديد للمشترك' };
+  const d = new Doc(color);
+  header(d, TT[e.kind] || 'وصل دين');
   d.row('رقم الوصل', shortId(e.id), { size: 21, vsize: 24 });
   d.row('التاريخ', `${dateStr(e.at)}  ${timeStr(e.at)}`, { size: 20, vw: 700 });
   d.row(isDebt ? 'سُجّل بواسطة' : 'المستلم', e.by || '—', { size: 21, vsize: 23 });
   d.dash();
   subBlock(d, sub);
   d.dash();
-  d.amount(isDebt ? 'مبلغ الدين' : 'المبلغ المسدَّد من الدين', e.amount);
+  d.amount({ debt: 'مبلغ الدين', payment: 'المبلغ المسدَّد من الدين', credit: 'مبلغ طلب المشترك (له علينا)', refund: 'المبلغ المسدَّد للمشترك' }[e.kind] || 'المبلغ', e.amount);
   if (e.note) { d.head('السبب / الملاحظة', 20); d.text(e.note, { size: 21, weight: 600, lh: 1.5 }); }
   d.dash().head('الرصيد');
-  d.row('رصيد الدين المسجّل الآن', money(Math.max(0, S.manualBalance(sub.id))), { size: 20, vw: 800 });
-  if (isDebt) d.sig('توقيع المشترك (إقرار)');
-  footer(d, isDebt ? 'أقرّ المشترك بالمبلغ أعلاه' : '');
+  { const b = S.manualBalance(sub.id); d.row(b >= 0 ? 'رصيد الدين المسجّل الآن' : 'له علينا الآن', money(Math.abs(b)), { size: 20, vw: 800 }); }
+  if (e.kind === 'debt') d.sig('توقيع المشترك (إقرار)');
+  footer(d, e.kind === 'debt' ? 'أقرّ المشترك بالمبلغ أعلاه' : '');
   return d.done();
 }
 

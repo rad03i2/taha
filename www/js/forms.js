@@ -10,7 +10,7 @@ import { PERMS } from './perms.js';
 import { startWatch, stopWatch, askPowerOnce, power } from './push.js';
 import { checkUpdate, downloadAndInstall, install, currentBuild } from './update.js';
 import { zoomBy, fitView } from './table.js';
-import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt } from './print.js';
+import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt, printerSaved, canPrintNative } from './print.js';
 const printExtra = (rid) => (rid ? { label: 'طباعة', ic: 'printer', fn: () => printReceipt(rid) } : undefined);
 
 const allCabinets = () => {
@@ -63,6 +63,7 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
       <div class="field"><span>الأمبيرات</span><div class="stepper"><button type="button" data-step="-1" aria-label="أنقص">−</button><input name="amps" inputmode="decimal" value="${sub ? fmtNum(sub.amps) : '1'}"><button type="button" data-step="1" aria-label="زِد">+</button></div></div>
       ${showNo ? `<label class="field"><span>رقم الجوزة</span><input name="no" inputmode="numeric" value="${phaseId ? S.nextNo(phaseId) : ''}" autocomplete="off"></label>` : `<label class="field"><span>الهاتف</span><input name="phone" inputmode="tel" value="${esc(sub?.phone || '')}" autocomplete="off"></label>`}
     </div>
+    <div class="field"><span>نوع الأمبير (اختياري)</span><input name="atype" value="${esc(sub?.ampType || '')}" placeholder="اكتب النوع أو اخترْه" autocomplete="off"><div class="atypes">${S.ampTypes().map((t) => `<button type="button" class="chip due" data-atype="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
     ${showNo ? `<p class="hint good" id="no-hint" hidden></p><label class="field"><span>الهاتف (اختياري)</span><input name="phone" inputmode="tel" autocomplete="off"></label>` : ''}
     <details class="adv"><summary>${icon('calendar')}الحساب يبدأ من</summary>${monthSel(sub?.startYM || ymNow())}<p class="hint">الأشهر قبل هذا التاريخ لا تُحسب ديونًا. للمشترك القديم اختر شهر بدء الدفتر.</p></details>
     ${!sub && S.generators().some((g) => S.priceFor(ymNow(), g.id) > 0) ? `<label class="permrow" style="border-top:0"><input type="checkbox" name="prepay" checked><span class="sw"></span><div class="grow"><b>الشهر الأول مدفوع مقدّمًا</b><small>يُسجَّل الآن استلام شهر ${esc(ymLabel(ymNow()))}، ثم يبدأ التسديد في الأول من كل شهر</small></div></label>` : ''}
@@ -80,6 +81,7 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
         hint.hidden = !ex;
         hint.textContent = ex ? `الجوزة ${n} موجودة (${subsOn.map((s) => s.name).join('، ')}) — سيُضاف كشريك على نفس الجوزة.` : '';
       };
+      el.querySelectorAll('[data-atype]').forEach((b) => { b.onclick = () => { form.elements.atype.value = b.dataset.atype; }; });
       if (cabSel) cabSel.addEventListener('change', () => { noEl.value = S.nextNo(cabPhase(cabSel.value)); check(); });
       if (noEl) noEl.addEventListener('input', check);
     },
@@ -98,7 +100,7 @@ forms.sub = (fd, form) => {
   const subId = form.dataset.sub; const connId = form.dataset.conn;
   if (subId) {
     const old = S.ix().sub.get(subId); const from = old ? old.amps : amps;
-    S.upd('subscribers', subId, { name, amps, phone, startYM });
+    S.upd('subscribers', subId, { name, amps, phone, startYM, ampType: (fd.get('atype') || '').trim() });
     if (from !== amps) S.addAmpsNote({ subId, from, to: amps, auto: true }); // تعلية/توطية تُحفظ تلقائيًا في الملاحظات الخاصة
     S.logAct(`تعديل مشترك: ${name}`, subId, 'sub');
     toast('تم الحفظ');
@@ -107,7 +109,7 @@ forms.sub = (fd, form) => {
     const cabinetId = String(raw).startsWith('loose:') ? S.looseCabinet(String(raw).slice(6)).id : raw;
     const no = parseInt(normDigits(fd.get('no') || ''), 10) || undefined;
     const ex = connId ? null : S.connsOf(cabinetId).find((c) => c.no === no);
-    const sub = S.addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId: connId || ex?.id, no });
+    const sub = S.addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId: connId || ex?.id, no, ampType: (fd.get('atype') || '').trim() });
     // الشهر الأول مدفوع مقدّمًا: نسجّل استلامه الآن (الشهر الحالي فقط)
     let rid;
     if (fd.get('prepay') !== null && startYM === ymNow() && S.dueOf(sub) > 0) { const prev = S.payMonths(sub.id, [startYM]); rid = prev && prev.__receipt; }
@@ -121,7 +123,8 @@ export function paySheet(subId, preYm) {
   const s = S.ix().sub.get(subId);
   if (!s) return;
   const unpaid = S.unpaidMonths(s);
-  const future = [1, 2, 3].map((i) => ymAdd(ymNow(), i)).filter((m) => S.monthState(s, m) !== 'paid');
+  // الأشهر المقدّمة: فقط ما حُدِّدت تسعيرته (التسعير يدوي لكل شهر)
+  const future = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((i) => ymAdd(ymNow(), i)).filter((m) => S.monthState(s, m) !== 'paid' && S.dueOf(s, m) > 0);
   const months = [...unpaid, ...future];
   const due = S.dueOf(s);
   const first = preYm && months.includes(preYm) ? preYm : unpaid[0] || future[0];
@@ -130,22 +133,26 @@ export function paySheet(subId, preYm) {
     const tag = part ? `<small>متبقي ${fmtNum(S.remainOf(s, m))}</small>` : unpaid.includes(m) ? '' : '<small>مقدّم</small>';
     return `<label class="mchip ${unpaid.includes(m) ? 'late' : ''}"><input type="checkbox" name="ym" value="${m}" ${m === first ? 'checked' : ''}><span>${esc(ymLabel(m))}${tag}</span></label>`;
   };
+  const canPrint = canPrintNative();
   const w = openSheet(`<form data-form="pay" data-id="${subId}">
     <h3 class="sh-title">تسجيل دفعة</h3>
     <div class="who">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><small>${fmtNum(s.amps)} أمبير${due ? ' · ' + money(due) + ' شهريًا' : ''}</small></div></div>
     ${due ? '' : `<div class="banner warn">${icon('alert')}<span>سعر الأمبير غير محدد، فلن يُحسب مبلغ. حدده من «المزيد».</span></div>`}
-    <div class="field"><span>اختر الأشهر</span>
+    ${due ? `<label class="field"><span>المبلغ المستلم (${CUR})</span><input name="amount" id="pay-amt" inputmode="decimal" autocomplete="off"></label>
+    <p class="hint" style="margin-top:-6px">يُوزَّع المبلغ تلقائيًا على الأشهر بالترتيب. ما لا يكفي شهرًا كاملًا يُسجَّل ناقصًا (أزرق) ويبقى باقيه مطلوبًا.</p>` : ''}
+    <div class="field"><span>الأشهر المشمولة</span>
       <div class="mchips">${months.map(chip).join('')}</div>
       ${unpaid.length > 1 ? `<button type="button" class="link" data-all>تحديد كل المتأخر (${unpaid.length})</button>` : ''}
     </div>
-    ${due ? `<label class="field"><span>المبلغ المستلم (${CUR})</span><input name="amount" id="pay-amt" inputmode="decimal" autocomplete="off"></label>
-    <div class="total"><span id="pay-rest-l">المطلوب</span><b id="pay-total">${money(due)}</b></div>` : ''}
+    ${due ? `<div class="total"><span id="pay-rest-l">المطلوب للأشهر المحددة</span><b id="pay-total">${money(due)}</b></div>` : ''}
+    ${canPrint ? `<label class="permrow" style="border-top:0"><input type="checkbox" name="doprint" ${printerSaved() ? 'checked' : ''}><span class="sw"></span><div class="grow"><b>طباعة وصل واحد لكل الأشهر</b><small>بعد التسجيل مباشرة، أوقفه لتسجيل بلا طباعة</small></div></label>` : ''}
     <button class="btn primary block lg" type="submit">${icon('check')}تسجيل الدفعة</button>
   </form>`, {
     onMount: (el) => {
       const form = el.querySelector('form');
       const amt = form.querySelector('#pay-amt');
-      const checked = () => [...form.querySelectorAll('input[name=ym]:checked')].map((i) => i.value);
+      const boxes = () => [...form.querySelectorAll('input[name=ym]')];
+      const checked = () => boxes().filter((i) => i.checked).map((i) => i.value);
       const need = () => S.totalRemain(subId, checked());
       const show = () => {
         const n = checked().length;
@@ -154,12 +161,18 @@ export function paySheet(subId, preYm) {
         const total = need(); const got = parseNum(amt.value);
         const L = el.querySelector('#pay-rest-l'); const T = el.querySelector('#pay-total');
         if (got > 0 && got < total) { L.textContent = 'سيتبقى عليه'; T.textContent = `${fmtNum(total - got)} ${CUR}`; T.className = 'bad'; }
-        else if (got > total) { L.textContent = 'المبلغ أكبر من المطلوب'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = 'bad'; }
-        else { L.textContent = 'المطلوب'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = ''; }
+        else if (got > total) { L.textContent = 'المبلغ أكبر من كل الأشهر المتاحة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = 'bad'; }
+        else { L.textContent = 'المطلوب للأشهر المحددة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = ''; }
+      };
+      // توزيع المبلغ: نحدّد الأشهر بالترتيب (المتأخر أولًا ثم المقدّم) حتى يُستنفد المبلغ
+      const autoFill = (amount) => {
+        let left = amount; const sel = new Set();
+        for (const m of months) { if (left <= 0) break; const r = S.remainOf(s, m); if (r <= 0) continue; sel.add(m); left -= r; }
+        boxes().forEach((b) => { b.checked = sel.has(b.value); });
       };
       const reset = () => { if (amt) amt.value = need() || ''; show(); };
       form.addEventListener('change', (e) => { if (e.target.name === 'ym') reset(); });
-      if (amt) amt.addEventListener('input', show);
+      if (amt) amt.addEventListener('input', () => { const v = parseNum(amt.value); if (v > 0) autoFill(v); show(); });
       const all = form.querySelector('[data-all]');
       if (all) all.onclick = () => { unpaid.forEach((m) => { form.querySelector(`input[value="${m}"]`).checked = true; }); reset(); };
       reset();
@@ -172,14 +185,16 @@ forms.pay = (fd, form) => {
   if (!yms.length) return toast('اختر شهرًا واحدًا على الأقل');
   const id = form.dataset.id;
   const sub = S.ix().sub.get(id);
-  if (!S.dueOf(sub)) { const prev = S.payMonths(id, yms); closeSheet(); toast('تم تسجيل الدفعة', { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt) }); return; }
+  const wantPrint = fd.get('doprint') !== null;
+  if (!S.dueOf(sub)) { const prev = S.payMonths(id, yms); closeSheet(); toast('تم تسجيل الدفعة', { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt) }); if (wantPrint) autoPrintReceipt(prev.__receipt, true); return; }
   const total = S.totalRemain(id, yms);
   const amount = parseNum(fd.get('amount'));
   if (!(amount > 0)) return toast('اكتب المبلغ المستلم');
-  if (amount > total) return toast(`المبلغ أكبر من المطلوب (${fmtNum(total)})`);
+  if (amount > total) return toast(`المبلغ أكبر من المطلوب لكل الأشهر المتاحة (${fmtNum(total)})`);
   const r = S.payAmount(id, yms, amount);
   closeSheet();
   toast(r.short ? `استلمت ${fmtNum(r.total)} — يتبقى ${fmtNum(r.short)}` : `تم استلام ${fmtNum(r.total)} — ${sub.name}`, { undo: () => S.restoreRecords(r.prev), extra: printExtra(r.receipt.id) });
+  if (wantPrint) autoPrintReceipt(r.receipt.id, true); // وصل واحد لكل الأشهر
 };
 function quickPay(subId) {
   const s = S.ix().sub.get(subId);
@@ -192,16 +207,20 @@ function quickPay(subId) {
 }
 
 /* ───────── الديون ───────── */
+const DEBT_TITLES = { debt: 'تسجيل دين', payment: 'تسديد من الدين', credit: 'تسجيل طلب المشترك (له علينا)', refund: 'سدّدنا للمشترك' };
 export function debtSheet({ subId, kind }) {
   const s = S.ix().sub.get(subId);
   if (!s) return;
   const bal = S.manualBalance(subId);
+  const cur = bal >= 0 ? `الدين المسجّل الحالي ${money(bal)}` : `له علينا ${money(-bal)}`;
+  const pre = kind === 'payment' ? Math.max(0, bal) : kind === 'refund' ? Math.max(0, -bal) : '';
+  const ph = { debt: 'مثال: رصيد قديم، سلفة…', payment: 'اختياري', credit: 'مثال: دفع زيادة، طلب إرجاع…', refund: 'اختياري' }[kind];
   openSheet(`<form data-form="debt" data-id="${subId}" data-kind="${kind}">
-    <h3 class="sh-title">${kind === 'debt' ? 'تسجيل دين' : 'تسديد من الدين'}</h3>
-    <div class="who">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><small>الدين المسجّل الحالي ${money(bal)}</small></div></div>
-    <label class="field"><span>المبلغ (${CUR})</span><input name="amount" inputmode="decimal" value="${kind === 'payment' ? bal : ''}" autocomplete="off" required autofocus></label>
-    <label class="field"><span>السبب / ملاحظة</span><input name="note" placeholder="${kind === 'debt' ? 'مثال: رصيد قديم، سلفة…' : 'اختياري'}" autocomplete="off"></label>
-    <button class="btn ${kind === 'debt' ? 'danger' : 'primary'} block lg" type="submit">${kind === 'debt' ? 'تسجيل الدين' : 'تسجيل التسديد'}</button>
+    <h3 class="sh-title">${DEBT_TITLES[kind]}</h3>
+    <div class="who">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><small>${cur}</small></div></div>
+    <label class="field"><span>المبلغ (${CUR})</span><input name="amount" inputmode="decimal" value="${pre}" autocomplete="off" required autofocus></label>
+    <label class="field"><span>السبب / ملاحظة</span><input name="note" placeholder="${ph}" autocomplete="off"></label>
+    <button class="btn ${kind === 'debt' ? 'danger' : 'primary'} block lg" type="submit">حفظ</button>
   </form>`);
 }
 forms.debt = (fd, form) => {
@@ -210,6 +229,24 @@ forms.debt = (fd, form) => {
   S.addDebtEntry({ subId: form.dataset.id, kind: form.dataset.kind, amount, note: (fd.get('note') || '').trim() });
   closeSheet();
   toast('تم الحفظ');
+};
+// تصحيح قيد دين/طلب (تعديل المبلغ أو الملاحظة)
+function debtEditSheet(id) {
+  const e = S.live('debts').find((x) => x.id === id); if (!e) return;
+  openSheet(`<form data-form="debt-edit" data-id="${id}">
+    <h3 class="sh-title">تصحيح القيد</h3>
+    <p class="hint">${esc(DEBT_TITLES[e.kind] || 'دين')} · ${esc(S.ix().sub.get(e.subId)?.name || '')}</p>
+    <label class="field"><span>المبلغ (${CUR})</span><input name="amount" inputmode="decimal" value="${e.amount}" autocomplete="off" required autofocus></label>
+    <label class="field"><span>السبب / ملاحظة</span><input name="note" value="${esc(e.note || '')}" autocomplete="off"></label>
+    <button class="btn primary block lg" type="submit">حفظ التصحيح</button>
+  </form>`);
+}
+forms['debt-edit'] = (fd, form) => {
+  const e = S.live('debts').find((x) => x.id === form.dataset.id); if (!e) return closeSheet();
+  const amount = parseNum(fd.get('amount')); if (!(amount > 0)) return toast('اكتب المبلغ');
+  S.upd('debts', e.id, { amount, note: (fd.get('note') || '').trim() });
+  S.logAct(`تصحيح قيد (${DEBT_TITLES[e.kind] || 'دين'}): ${fmtNum(e.amount)} ← ${fmtNum(amount)} — ${S.ix().sub.get(e.subId)?.name || ''}`, e.subId, 'debt');
+  closeSheet(); toast('تم التصحيح');
 };
 
 /* ───────── الملاحظات ───────── */
@@ -610,6 +647,20 @@ export const actions = {
   },
   'notif-test': async () => { try { await power.test(); toast('اخرج من التطبيق الآن وانتظر 10 ثوانٍ'); setTimeout(() => nav.rerender(), 14000); } catch (e) { toast('هذه الميزة تحتاج التحديث الأخير'); } },
   'add-special': () => specialSheet(),
+  'add-credit': (el) => debtSheet({ subId: el.dataset.id, kind: 'credit' }),
+  'pay-credit': (el) => debtSheet({ subId: el.dataset.id, kind: 'refund' }),
+  'debt-edit': (el) => debtEditSheet(el.dataset.id),
+  'debt-del': async (el) => {
+    const e = S.live('debts').find((x) => x.id === el.dataset.id); if (!e) return;
+    if (await confirmBox({ title: 'حذف هذا القيد؟', text: 'يُحذف من رصيد المشترك (للتصحيح عند الخطأ).', ok: 'حذف', danger: true })) {
+      S.upd('debts', e.id, { deleted: true }); S.logAct(`حذف قيد (${DEBT_TITLES[e.kind] || 'دين'} ${fmtNum(e.amount)}) — ${S.ix().sub.get(e.subId)?.name || ''}`, e.subId, 'debt'); toast('تم الحذف');
+    }
+  },
+  'void-receipt': async (el) => {
+    if (await confirmBox({ title: 'إلغاء هذا الوصل؟', text: 'يُخصم مبلغه من أشهره ويُسجَّل وصل إلغاء. استعمله عند الخطأ فقط.', ok: 'إلغاء الوصل', danger: true })) {
+      const prev = S.voidReceipt(el.dataset.id); if (prev) toast('أُلغي الوصل', { undo: () => S.restoreRecords(prev) });
+    }
+  },
   'tbl-year': (el) => { ui.tyear += +el.dataset.d; nav.rerender(); },
   'tbl-zoom': (el) => zoomBy(+el.dataset.f),
   'tbl-fit': () => fitView(),

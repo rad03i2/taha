@@ -14,14 +14,14 @@ export const ACT = {
   'add-sub': 'subs', 'add-partner': 'subs', 'edit-sub': 'subs', 'sub-menu': 'subs', 'toggle-active': 'subs', 'del-sub': 'subs',
   'add-gen': 'subs', 'gen-menu': 'subs', 'edit-gen': 'subs', 'edit-phases': 'subs', 'del-gen': 'subs',
   'add-cab': 'subs', 'cab-menu': 'subs', 'edit-cab': 'subs', 'del-cab': 'subs', 'conn-menu': 'subs', 'del-conn': 'subs',
-  'add-debt': 'debts', 'pay-debt': 'debts',
+  'add-debt': 'debts', 'pay-debt': 'debts', 'add-credit': 'debts', 'pay-credit': 'debts', 'debt-edit': 'debts', 'debt-del': 'debts', 'void-receipt': 'pay',
   'tbl-pay': 'pay', 'tbl-partial': 'pay', 'tbl-cancel': 'pay',
   'add-note': 'notes', 'add-special': 'notes', 'note-done': 'notes', 'note-del': 'notes',
   'ledger-add': 'books', 'ledger-del': 'books', 'party-add': 'books', 'party-del': 'books',
   export: 'data', 'import-file': 'data', 'seed-demo': 'data',
 };
 // النموذج (data-form) ← الصلاحية
-export const FORM = { pay: 'pay', sub: 'subs', gen: 'subs', phases: 'subs', cab: 'subs', conn: 'subs', import: 'subs', debt: 'debts', note: 'notes', special: 'notes', ledger: 'books', party: 'books' };
+export const FORM = { pay: 'pay', sub: 'subs', gen: 'subs', phases: 'subs', cab: 'subs', conn: 'subs', import: 'subs', debt: 'debts', 'debt-edit': 'debts', note: 'notes', special: 'notes', ledger: 'books', party: 'books' };
 // المسار ← الصلاحية
 export const ROUTE = { books: 'books', party: 'books', import: 'subs' };
 // نوع السجل المتزامن ← الصلاحية (نفس الجدول في schema.sql)
