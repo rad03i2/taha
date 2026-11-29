@@ -106,7 +106,7 @@ export function mountTable(wrap, { year, onTap }) {
       const maxW = (C_NAME - 10) * s; let nm = sub.name;
       if (ctx.measureText(nm).width > maxW) { while (nm.length > 2 && ctx.measureText(nm + '…').width > maxW) nm = nm.slice(0, -1); nm += '…'; }
       ctx.fillText(nm, W - C_NO * s - 6 * s, y0 + rh / 2);
-      ctx.font = FONT(700, 15 * s); ctx.textAlign = 'center'; ctx.fillText(fmtNum(sub.amps), W - (C_NO + C_NAME + C_AMP / 2) * s, y0 + rh / 2);
+      ctx.font = FONT(700, 15 * s); ctx.textAlign = 'center'; ctx.fillText(sub.ampMode === 'free' ? 'مج' : sub.ampMode === 'none' ? '—' : fmtNum(sub.amps), W - (C_NO + C_NAME + C_AMP / 2) * s, y0 + rh / 2);
       ctx.strokeStyle = COL.line; ctx.beginPath(); ctx.moveTo(0, y0 + rh); ctx.lineTo(W, y0 + rh); ctx.stroke();
     }
     // الرأس المثبّت

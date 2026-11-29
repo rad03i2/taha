@@ -231,7 +231,11 @@ export const recAny = (subId, ym) => db.records[`${subId}|${ym}`] || null;
 export const paidOf = (subId, ym) => (rec(subId, ym) ? rec(subId, ym).paid || 0 : 0);
 export function monthDue(sub, ym) { const r = rec(sub.id, ym); return r ? r.due || 0 : dueOf(sub, ym); }
 export const remainOf = (sub, ym) => Math.max(0, monthDue(sub, ym) - paidOf(sub.id, ym));
+// حسابات بلا احتساب: «بدون أمبيرية» أو «أمبيرية مجانية» (sub.ampMode = none | free، وamps = 0): تُنشأ كحسابات فقط
+export const billable = (sub) => !sub.ampMode;
+export const ampLabel = (sub) => (sub.ampMode === 'free' ? 'أمبيرية مجانية' : sub.ampMode === 'none' ? 'بدون أمبيرية' : `${fmtNum(sub.amps)} أمبير`);
 export function monthState(sub, ym) {
+  if (sub.ampMode) return 'off';
   const r = rec(sub.id, ym);
   if (r) return (r.paid || 0) >= (r.due || 0) ? 'paid' : 'partial';
   if (ymIdx(ym) < ymIdx(sub.startYM || ymNow())) return 'before';
@@ -239,6 +243,7 @@ export function monthState(sub, ym) {
   return 'unpaid';
 }
 export function unpaidMonths(sub) {
+  if (sub.ampMode) return [];
   const now = ymNow();
   const start = sub.startYM || now;
   if (ymIdx(start) > ymIdx(now)) return [];
@@ -268,6 +273,7 @@ export function debtOf(sub) {
 // حالة عامة للعرض في القوائم
 export function statusOf(sub) {
   if (sub.active === false) return { k: 'off', text: 'موقوف' };
+  if (sub.ampMode) return { k: 'free', text: sub.ampMode === 'free' ? 'مجانية' : 'بدون أمبيرية' };
   const d = debtOf(sub);
   const n = d.months.length;
   if (n === 0 && d.manual === 0 && d.noPrice.length) return { k: 'nopr', text: 'بلا تسعيرة', n };
@@ -291,6 +297,7 @@ export function stats(subs, ym = ymNow()) {
   for (const sub of subs) {
     if (sub.active === false) continue;
     s.amps += sub.amps || 0;
+    if (sub.ampMode) continue; // لا تُحتسب على اشتراكات ولا ديون
     const st = monthState(sub, ym);
     if (st !== 'before') { s.expected += dueOf(sub, ym); s.dueCount++; }
     if (st === 'paid' || st === 'partial') s.collected += rec(sub.id, ym).paid || 0;
@@ -331,7 +338,7 @@ export function looseCabinet(phaseId) {
 export function setAmps(subId, amps, note = '') {
   const sub = ix().sub.get(subId); if (!sub || !(amps > 0) || sub.amps === amps) return false;
   const from = sub.amps || 0;
-  upd('subscribers', subId, { amps });
+  upd('subscribers', subId, { amps, ampMode: '' });
   addAmpsNote({ subId, from, to: amps, text: note, auto: true });
   return true;
 }
@@ -343,13 +350,13 @@ export function addAmpsNote({ subId, from, to, text = '', auto = false }) {
   return n;
 }
 
-export function addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId, no, note, ampType }) {
+export function addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId, no, note, ampType, ampMode }) {
   let conn = connectionId ? ix().conn.get(connectionId) : null;
   if (!conn) {
     const phaseId = ix().cab.get(cabinetId)?.phaseId;
     conn = add('connections', { cabinetId, no: no || nextNo(phaseId), state: 'ok' });
   }
-  const sub = add('subscribers', { connectionId: conn.id, name, amps: amps || 0, phone: phone || '', startYM: startYM || ymNow(), active: true, note: note || '', ampType: ampType || '' });
+  const sub = add('subscribers', { connectionId: conn.id, name, amps: amps || 0, phone: phone || '', startYM: startYM || ymNow(), active: true, note: note || '', ampType: ampType || '', ampMode: ampMode || '' });
   logAct(connectionId ? `إضافة شريك على الجوزة ${conn.no}: ${name}` : `إضافة مشترك: ${name} (جوزة ${conn.no})`, sub.id, 'sub');
   return sub;
 }

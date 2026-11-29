@@ -62,7 +62,7 @@ export async function doPrint(canvas, { silent = false } = {}) {
     await P().print({ address: pr.address, data: toBase64(toEscPos(canvas)) });
     if (!silent) { sfx.ok(); toast('تمت الطباعة ✓'); }
     return true;
-  } catch (e) { toast(friendly(e && e.message)); return false; }
+  } catch (e) { toast(friendly(e && e.message), silent ? { extra: [{ label: 'إعادة الطباعة', ic: 'printer', fn: () => doPrint(canvas) }] } : {}); return false; }
 }
 
 /* ───── مشاركة كصورة ───── */

@@ -509,3 +509,7 @@ input.vol { width: 100%; height: 36px; accent-color: var(--primary); margin: 4px
 .li.tap { cursor: pointer; } .li.tap:active { background: color-mix(in srgb, var(--primary) 7%, transparent); }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14.5px; } .kv:first-of-type { border-top: 0; }
 .kv span { color: var(--ink2); } .kv b { text-align: end; }
+
+.chip.free { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary); }
+.mt.tn-off { opacity: .45; background: transparent; border: 1.5px dashed var(--ink3); color: var(--ink3); } .mt.tn-off small { color: var(--ink3); }
+.stepper input[readonly] { color: var(--primary); font-size: 15px; }

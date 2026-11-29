@@ -189,7 +189,7 @@ function subBlock(d, sub, ym, { noPrice = false } = {}) {
   d.text(sub.name, { size: 28, weight: 800, lh: 1.3 });
   d.gap(2);
   d.row('الموقع', locShort(sub), { size: 21, vsize: 22 });
-  d.row('الأمبيرات', fmtNum(sub.amps), { size: 21, vsize: 24 });
+  d.row('الأمبيرات', sub.ampMode ? S.ampLabel(sub) : fmtNum(sub.amps), { size: 21, vsize: sub.ampMode ? 21 : 24 });
   if (!noPrice) { const pr = S.priceFor(ym || ymNow(), gen && gen.id); d.row(ym ? `سعر الأمبير (${monthNum(ym)})` : 'سعر الأمبير', pr > 0 ? money(pr) : 'غير محدد', { size: 20, vw: 800 }); }
   if (sub.phone) d.row('الهاتف', sub.phone, { size: 20 });
   return gen;

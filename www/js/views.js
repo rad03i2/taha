@@ -200,12 +200,12 @@ export function connCard(conn, subs) {
 export function subRow(s, quick = false, path = false) {
   const st = S.statusOf(s);
   const due = S.dueOf(s);
-  const pay = quick && st.k !== 'off'
+  const pay = quick && st.k !== 'off' && st.k !== 'free'
     ? (st.k === 'paid' ? `<span class="pay-done" aria-label="مسدد">${icon('check')}</span>` : `<button class="pay-btn" data-act="quick-pay" data-id="${s.id}" aria-label="تسديد">${icon('check')}</button>`)
     : '';
   return `<div class="srow" data-act="open-sub" data-id="${s.id}">
     ${avatar(s.name)}
-    <div class="grow"><b>${esc(s.name)}</b><small>${path ? esc(S.pathText(s)) + ' · ' : ''}${fmtNum(s.amps)} أمبير${s.ampType ? ' ' + esc(s.ampType) : ''}${due ? ' · ' + money(due) : ''}</small></div>
+    <div class="grow"><b>${esc(s.name)}</b><small>${path ? esc(S.pathText(s)) + ' · ' : ''}${esc(S.ampLabel(s))}${s.ampType && !s.ampMode ? ' ' + esc(s.ampType) : ''}${due ? ' · ' + money(due) : ''}</small></div>
     ${chip(st.k, st.text)}${pay}
   </div>`;
 }
@@ -273,7 +273,7 @@ export function subscriber({ id }) {
   const partners = S.subsOfConn(s.connectionId).filter((x) => x.id !== id);
   const extra = `<div class="sub-hero">
     <div class="pill"><small>جوزة</small><b>${conn?.no ?? '—'}</b></div>
-    <div class="pill"><small>الأمبيرات</small><b>${fmtNum(s.amps)}</b></div>
+    <div class="pill"><small>الأمبيرات</small><b>${s.ampMode ? esc(S.ampLabel(s)) : fmtNum(s.amps) + (s.ampType ? ' · ' + esc(s.ampType) : '')}</b></div>
     <div class="pill"><small>الحالة</small><b>${esc(st.text)}</b></div>
     ${s.phone ? `<a class="call" href="tel:${esc(s.phone)}" aria-label="اتصال">${icon('phone')}</a>` : ''}
   </div>`;
@@ -286,7 +286,7 @@ export function subscriber({ id }) {
       <div class="${d.total ? 'bad' : 'ok'}"><small>إجمالي المتبقي</small><b>${money(d.total)}</b></div>
       ${d.credit ? `<div class="sum-sub grow2" style="color:var(--ok)">للمشترك علينا ${money(d.credit)} (طلب مسجّل)</div>` : ''}
       ${d.total ? `<div class="sum-sub grow2">${d.months.length ? `${d.months.length} أشهر غير مسددة = ${money(d.monthsAmount)}` : ''}${d.months.length && d.manual ? ' · ' : ''}${d.manual ? `دين مسجّل ${money(d.manual)}` : ''}</div>` : ''}
-      <div class="btn-row grow2" style="margin-top:4px"><button class="btn primary lg" data-act="pay" data-id="${id}" ${s.active === false ? 'disabled' : ''}>${icon('check')}تسجيل دفعة</button><button class="btn soft lg" data-act="print-sub" data-id="${id}" data-silent="1">${icon('printer')}طباعة الوصل</button></div>
+      <div class="btn-row grow2" style="margin-top:4px"><button class="btn primary lg" data-act="pay" data-id="${id}" ${s.active === false || s.ampMode ? 'disabled' : ''}>${icon('check')}تسجيل دفعة</button><button class="btn soft lg" data-act="print-sub" data-id="${id}" data-silent="1">${icon('printer')}طباعة الوصل</button></div>
     </div>
     <div class="card">
       <div class="yr"><button data-act="year" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${year}</b><button data-act="year" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
