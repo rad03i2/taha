@@ -2,15 +2,16 @@
 import * as SY from './sync.js';
 import { esc, fmtNum, ymNow, ymLabel, ymAdd, ymParse, ymOf, ymRange, MONTHS, normDigits, parseNum, CUR } from './util.js';
 import * as S from './store.js';
-import { icon, money, openSheet, closeSheet, closeAllSheets, confirmBox, toast, hideToast, empty } from './ui.js';
+import { applyDigits, icon, money, openSheet, closeSheet, closeAllSheets, confirmBox, toast, hideToast, empty } from './ui.js';
 import { nav } from './nav.js';
-import { dt, ui, subRow, NOTE_TYPES, CONN_STATES, avatar } from './views.js';
+import { dt, ui, subRow, NOTE_TYPES, CONN_STATES, avatar, chatListHtml } from './views.js';
 import { sfx, haptic, GROUPS } from './fx.js';
 import { PERMS } from './perms.js';
 import { startWatch, stopWatch, askPowerOnce, power } from './push.js';
 import { checkUpdate, downloadAndInstall, install, currentBuild } from './update.js';
 import { zoomBy, fitView } from './table.js';
-import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt, printerSaved, canPrintNative, shareReceipt, shareDebt } from './print.js';
+import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt, printerSaved, canPrintNative, shareReceipt, shareDebt, printCred } from './print.js';
+import * as RQ from './request.js';
 const autoWillPrint = () => S.settings().autoPrint !== false && canPrintNative() && printerSaved();
 // أزرار التوست بعد التسديد: مشاركة دائمًا، وطباعة فقط إن لم تكن الطباعة تلقائية
 const printExtra = (rid, auto = false) => (rid ? [...(auto ? [] : [{ label: 'طباعة', ic: 'printer', fn: () => printReceipt(rid) }]), { label: 'مشاركة', ic: 'upload', fn: () => shareReceipt(rid) }] : undefined);
@@ -579,33 +580,6 @@ export function tableTap({ sub, col, m }) {
 forms.prompt = (fd, form) => { const ok = form._save(fd.get('v')); if (ok !== false) closeSheet(); };
 
 /* ───────── الإعدادات والبيانات ───────── */
-async function shareFile(name, text) {
-  const C = window.Capacitor; const P = C && C.Plugins;
-  try {
-    if (C && C.isNativePlatform && C.isNativePlatform() && P && P.Filesystem && P.Share) {
-      const r = await P.Filesystem.writeFile({ path: name, data: text, directory: 'CACHE', encoding: 'utf8' });
-      await P.Share.share({ title: name, url: r.uri, dialogTitle: 'حفظ النسخة الاحتياطية' });
-      return;
-    }
-  } catch (e) { toast('تعذّر المشاركة'); return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  a.download = name; document.body.appendChild(a); a.click(); a.remove();
-}
-function importFile() {
-  const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = '.json,application/json';
-  inp.onchange = async () => {
-    const f = inp.files[0]; if (!f) return;
-    try {
-      const txt = await f.text(); JSON.parse(txt);
-      if (await confirmBox({ title: 'استعادة النسخة؟', text: 'ستُستبدل كل البيانات الحالية ببيانات الملف.', ok: 'استعادة', danger: true })) {
-        S.importJSON(txt); toast('تمت الاستعادة'); nav.go('/home');
-      }
-    } catch (e) { toast('ملف غير صالح'); }
-  };
-  inp.click();
-}
 forms.onboard = (fd) => {
   const pr = parseNum(fd.get('price'));
   if (pr > 0) S.setPrice(ymNow(), pr);
@@ -688,6 +662,8 @@ export const actions = {
   'user-rename': (el) => { const x = SY.teamList().find((u) => u.id === el.dataset.id); promptSheet({ title: 'تعديل الاسم', label: 'الاسم', value: x.display, onSave: (v) => { SY.updateUser(x.id, { display: v.trim() }).then(() => toast('تم الحفظ')).catch((e) => toast(e.message)); } }); },
   'user-pass': (el) => promptSheet({ title: 'كلمة مرور جديدة', label: 'كلمة المرور (6 أحرف فأكثر)', hint: 'سيُسجَّل خروج المشرف من أجهزته ويدخل بالكلمة الجديدة.', onSave: (v) => { SY.updateUser(el.dataset.id, { password: v.trim() }).then(() => toast('تم تغيير كلمة المرور')).catch((e) => toast(e.message)); } }),
   'user-toggle': async (el) => { const x = SY.teamList().find((u) => u.id === el.dataset.id); if (x.active && !(await confirmBox({ title: `إيقاف ${x.display}؟`, text: 'لن يستطيع الدخول أو المزامنة حتى تعيد تفعيله.', ok: 'إيقاف', danger: true }))) return; SY.updateUser(x.id, { active: !x.active }).then(() => toast(x.active ? 'تم الإيقاف' : 'تم التفعيل')).catch((e) => toast(e.message)); },
+  'avatar-pick': () => pickAvatar(),
+  'req-resend': (el) => RQ.resend(el.dataset.id),
   back: () => nav.back(),
   go: (el) => nav.go(el.dataset.to),
   'sheet-close': () => closeSheet(),
@@ -812,9 +788,51 @@ export const actions = {
   'del-sub': async (el) => { const s = S.ix().sub.get(el.dataset.id); if (await confirmBox({ title: `حذف ${s.name}؟`, text: 'سيُحذف سجله وأشهره.', ok: 'حذف', danger: true })) { S.removeSubscriber(s.id); nav.back(); } },
   'set-user': () => promptSheet({ title: 'اسمك', label: 'الاسم', value: S.settings().user, onSave: (v) => S.setSetting('user', v.trim()) }),
   'cycle-theme': () => { const o = ['auto', 'light', 'dark']; S.setSetting('theme', o[(o.indexOf(S.settings().theme) + 1) % 3]); },
-  export: () => shareFile(`generator-backup-${new Date().toISOString().slice(0, 10)}.json`, S.exportJSON()),
-  'import-file': () => importFile(),
   'seed-demo': async () => { if (!S.generators().length || await confirmBox({ title: 'تحميل بيانات تجريبية؟', text: 'ستُضاف إلى بياناتك الحالية.', ok: 'تحميل' })) { S.seedDemo(); nav.go('/home'); toast('تم تحميل بيانات تجريبية'); } },
+};
+
+/* ───── الملف الشخصي والدردشة وتسليم التطبيق ───── */
+function pickAvatar() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => {
+    const f = inp.files[0]; if (!f) return;
+    const img = new Image(); const url = URL.createObjectURL(f);
+    img.onload = () => {
+      const N = 160; const c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d');
+      const m = Math.min(img.width, img.height); x.drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, N, N);
+      URL.revokeObjectURL(url);
+      const u = SY.user(); if (!u) return;
+      S.upsertProfile({ id: u.id, name: u.display, role: u.role, avatar: c.toDataURL('image/jpeg', 0.72) });
+      toast('تم تحديث صورتك');
+    };
+    img.onerror = () => toast('تعذّر قراءة الصورة');
+    img.src = url;
+  };
+  inp.click();
+}
+forms.chat = (fd, form) => {
+  const body = String(fd.get('body') || '').trim(); if (!body) return;
+  const to = form.dataset.to; S.sendChat(to, body); sfx.ok && sfx.ok();
+  form.querySelector('input').value = ''; form.querySelector('input').focus();
+  const l = document.getElementById('chat-list');
+  if (l) { l.innerHTML = chatListHtml(to); applyDigits(l); window.scrollTo(0, document.body.scrollHeight); }
+};
+forms.handover = async (fd, form) => {
+  if (String(fd.get('ok')).trim() !== 'تصفير') return toast('اكتب كلمة «تصفير» للتأكيد');
+  const pw = String(fd.get('pw') || '').trim(); if (pw.length < 6) return toast('كلمة المرور 6 أحرف فأكثر');
+  const keep = fd.get('keep') !== null;
+  const dels = [...fd.keys()].filter((k) => k.startsWith('del_')).map((k) => k.slice(4));
+  if (!(await confirmBox({ title: 'تصفير التطبيق؟', text: 'تُحذف كل البيانات من كل الأجهزة ولا يمكن التراجع.', ok: 'تصفير نهائي', danger: true }))) return;
+  const btn = form.querySelector('[type=submit]'); btn.disabled = true;
+  const u = SY.user(); const step = (t) => { btn.lastChild.textContent = t; };
+  try {
+    step('حذف الحسابات…'); for (const id of dels) await SY.userDelete(id);
+    step('تصفير البيانات…'); await SY.workspaceReset(keep);
+    step('تغيير كلمة المرور…'); await SY.rotatePassword(pw);
+    const c = { name: u.display, username: u.username, password: pw };
+    ui.hvPw = ''; toast('تم التصفير'); nav.go('/more');
+    setTimeout(() => printCred(c), 350);
+  } catch (e) { toast(e.message || 'تعذّر التنفيذ'); btn.disabled = false; }
 };
 
 export function handleSubmit(form) {

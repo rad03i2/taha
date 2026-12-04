@@ -22,7 +22,7 @@ export async function startWatch({ ask = true } = {}) {
     let g = await W().notifState();
     if (!g.granted && ask) g = await W().requestNotif();
     if (!g.granted) return 'denied';
-    await W().startWatch({ url: SUPABASE_URL, key: SUPABASE_KEY, token: SY.cfg().token, ws: SY.user().ws, name: SY.user().display });
+    await W().startWatch({ url: SUPABASE_URL, key: SUPABASE_KEY, token: SY.cfg().token, ws: SY.user().ws, name: SY.user().display, uid: SY.user().id });
     return 'ok';
   } catch (e) { console.warn('startWatch', e); return 'error'; }
 }

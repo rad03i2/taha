@@ -11,6 +11,7 @@ create table if not exists public.workspaces (
   name text,
   created_at timestamptz not null default now()
 );
+alter table public.workspaces add column if not exists epoch int not null default 0;
 create table if not exists public.users (
   id uuid primary key default gen_random_uuid(),
   ws text not null references public.workspaces(id) on delete cascade,
@@ -182,10 +183,11 @@ begin
   end if;
   with page as (
     select data, updated_at from records
-    where ws = u.ws and kind = 'log' and updated_at > p_since order by updated_at limit 100
+    where ws = u.ws and updated_at > p_since and (kind = 'log' or (kind = 'chat' and data->>'to' = u.id::text))
+    order by updated_at limit 100
   )
   select jsonb_build_object(
-    'items', coalesce(jsonb_agg(data order by updated_at) filter (where coalesce(data->>'by', '') <> u.display), '[]'::jsonb),
+    'items', coalesce(jsonb_agg(data order by updated_at) filter (where coalesce(data->>'by', '') <> u.display and coalesce(data->>'from', '') <> u.id::text), '[]'::jsonb),
     'n', count(*), 'cursor', coalesce(max(updated_at), p_since)
   ) into res from page;
   return res;
@@ -207,11 +209,14 @@ declare u users := _need(p_token); res jsonb;
 begin
   with page as (
     select kind, data, updated_at from records
-    where ws = u.ws and updated_at > p_since order by updated_at limit 2000
+    where ws = u.ws and updated_at > p_since
+      and (kind <> 'chat' or data->>'to' = u.id::text or data->>'from' = u.id::text) -- الدردشة خاصة بطرفيها فقط
+    order by updated_at limit 2000
   )
   select jsonb_build_object(
     'items', coalesce(jsonb_agg(jsonb_build_object('kind', kind, 'data', data) order by updated_at), '[]'::jsonb),
-    'cursor', max(updated_at), 'n', count(*)
+    'cursor', max(updated_at), 'n', count(*),
+    'epoch', (select epoch from workspaces where id = u.ws)
   ) into res from page;
   return res;
 end $$;
@@ -235,9 +240,30 @@ begin
   return n;
 end $$;
 
+-- ───── تسليم التطبيق: حذف حساب، وتصفير بيانات المساحة (للمدير فقط) ─────
+create or replace function public.user_delete(p_token text, p_user uuid)
+returns void language plpgsql security definer set search_path = public, extensions as $$
+declare m users := _need(p_token, true); t users;
+begin
+  select * into t from users where id = p_user and ws = m.ws;
+  if t.id is null then raise exception 'not found'; end if;
+  if t.role = 'manager' then raise exception 'cannot delete manager'; end if;
+  delete from users where id = t.id;
+end $$;
+
+-- p_keep_structure = true: تبقى المولدات والفيزات والكابينات ويُحذف كل ما عداها. ويزداد epoch فتمسح الأجهزة بياناتها المحلية.
+create or replace function public.workspace_reset(p_token text, p_keep_structure boolean default true)
+returns int language plpgsql security definer set search_path = public, extensions as $$
+declare m users := _need(p_token, true); e int;
+begin
+  delete from records where ws = m.ws and (not p_keep_structure or kind not in ('generators', 'phases', 'cabinets'));
+  update workspaces set epoch = epoch + 1 where id = m.ws returning epoch into e;
+  return e;
+end $$;
+
 grant execute on function
   public.setup_workspace(text, text, text, text), public.login(text, text), public.me(text), public.logout(text),
   public.users_list(text), public.user_create(text, text, text, text, jsonb), public.user_update(text, uuid, text, text, boolean, jsonb),
-  public.notif_pull(text, timestamptz),
+  public.notif_pull(text, timestamptz), public.user_delete(text, uuid), public.workspace_reset(text, boolean),
   public.sync_pull(text, timestamptz), public.sync_push(text, jsonb)
 to anon, authenticated;

@@ -20,7 +20,7 @@ export const ui = {
   ym: ymNow(), phase: {}, q: '', filter: 'all', gfilter: 'all', year: new Date().getFullYear(),
   notesTab: 'open', limit: 60, pyear: new Date().getFullYear(), tyear: new Date().getFullYear(), tblEdit: false,
 };
-export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.limit = 60; ui.tblEdit = false; };
+export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.limit = 60; ui.tblEdit = false; ui.hvPw = ''; };
 
 const HUES = [212, 160, 28, 280, 340, 190, 100, 250];
 export const avatar = (name) => {
@@ -469,18 +469,6 @@ export function debts() {
 
 /* ───────── المزيد والإعدادات ───────── */
 const setRow = (ic, t, sub, act, extra = '') => `<button class="set" data-act="${act}" ${extra}>${icon(ic, 'set-ic')}<div class="grow"><b>${t}</b>${sub ? `<small>${sub}</small>` : ''}</div>${icon('next', 'chev')}</button>`;
-export function syncCard() {
-  const dev = `<small class="mono">جهاز: ${esc(S.raw().deviceId.slice(0, 8))}</small>`;
-  if (!SY.available()) return `<div class="card sync"><div class="sync-h">${icon('cloud')}<div><b>المزامنة غير مفعّلة</b><small>التطبيق يعمل على هذا الجهاز فقط</small></div></div>${dev}</div>`;
-  const u = SY.user(); const s = SY.status();
-  if (!u) return '';
-  const line = s.state === 'err' ? `<span class="chip debt">${esc(s.err)}</span>` : s.state === 'sync' ? '<span class="chip">جارٍ المزامنة…</span>' : s.at ? `<span class="chip paid">متزامن · ${timeAgo(s.at)}</span>` : '<span class="chip">بانتظار المزامنة</span>';
-  return `<div class="card sync">
-    <div class="sync-h">${icon('cloud')}<div><b>${esc(u.display)}</b><small>${u.role === 'manager' ? 'مدير' : 'مشرف'} · @${esc(u.username)}</small></div></div>
-    <div class="sync-st">${line}</div>
-    <div class="btn-row"><button class="btn soft" data-act="sync-now">${icon('clock')}مزامنة الآن</button><button class="btn soft" data-act="logout">تسجيل الخروج</button></div>${dev}</div>`;
-}
-
 export function loginView() {
   const html = `
 <div class="login">
@@ -564,17 +552,41 @@ export function sounds() {
   return { tab: 'more', html };
 }
 
+/* ───────── الملفات الشخصية ───────── */
+const ROLE = { manager: 'مدير', supervisor: 'مشرف' };
+export const profAvatar = (p, big = false) => (p.avatar && String(p.avatar).startsWith('data:image')
+  ? `<span class="av img ${big ? 'big' : ''}"><img src="${p.avatar}" alt=""></span>`
+  : `<span class="av ${big ? 'big' : ''}" style="--h:${HUES[(String(p.name || '').charCodeAt(0) || 0) % HUES.length]}">${esc([...String(p.name || '؟').trim()][0] || '؟')}</span>`);
+// الفريق: ملفي أولًا ثم الباقون (مع من أنشأهم المدير ولم يدخلوا بعد)
+export function teamProfiles() {
+  const me = S.myId(); const map = new Map();
+  for (const p of S.profiles()) map.set(p.id, { id: p.id, name: p.name, role: p.role, avatar: p.avatar });
+  for (const t of SY.teamList() || []) if (!map.has(t.id)) map.set(t.id, { id: t.id, name: t.display, role: t.role, avatar: '' });
+  const all = [...map.values()].filter((p) => p.name);
+  const mine = all.filter((p) => p.id === me); const others = all.filter((p) => p.id !== me);
+  others.sort((a, b) => (a.role === 'manager' ? 0 : 1) - (b.role === 'manager' ? 0 : 1) || a.name.localeCompare(b.name, 'ar'));
+  return [...mine, ...others];
+}
+const profCard = (p, isMe) => `<div class="prof ${isMe ? 'me' : ''}">
+  ${profAvatar(p, true)}
+  <div class="grow"><b style="white-space:nowrap">${esc(p.name)}${isMe ? ' <small class="you">(أنت)</small>' : ''}</b><span class="chip ${p.role === 'manager' ? 'paid' : 'free'}">${ROLE[p.role] || 'مشرف'}</span></div>
+  ${isMe ? `<button class="mini sq" data-act="avatar-pick" data-silent="1" aria-label="تغيير الصورة">${icon('camera')}</button><button class="mini sq" data-act="logout" aria-label="تسجيل الخروج">${icon('x')}</button>`
+    : `<button class="chat-btn" data-act="go" data-to="/chat/${p.id}" aria-label="دردشة">${icon('chat')}${S.chatUnreadFrom(p.id) ? `<i class="badge">${S.chatUnreadFrom(p.id)}</i>` : ''}</button>`}
+</div>`;
+
 export function more() {
   const st = S.settings();
   const gens = S.generators();
+  const team = SY.user() ? teamProfiles() : [];
   const html = appbar({ title: 'المزيد', back: false, sub: 'الإعدادات والبيانات' }) + `
   <main class="body">
+    ${team.length ? `${secH('الفريق')}<div class="card profs">${team.map((p) => profCard(p, p.id === S.myId())).join('')}</div>` : ''}
+    ${SY.isManager() && SY.user() ? `<div class="card list">${setRow('users', 'إدارة المشرفين', 'إنشاء حسابات المشرفين والتحكم بها', 'go', 'data-to="/team"')}${setRow('shield', 'تسليم التطبيق', 'تصفير البيانات وحذف حسابات وطباعة بيانات دخول المدير', 'go', 'data-to="/handover"')}</div>` : ''}
     ${secH('الحساب والتسعير')}
     <div class="card list">
       ${SY.user() ? '' : setRow('user', 'اسمك', esc(st.user || 'غير محدد'), 'set-user')}
       ${setRow('tag', 'التسعيرات', `${SY.isManager() ? 'سعر الأمبير لكل شهر' : 'للاطلاع فقط'} · الحالي ${S.priceFor(ymNow()) > 0 ? money(S.priceFor(ymNow())) : 'غير محدد'}`, 'go', 'data-to="/prices"')}
     </div>
-    ${SY.isManager() && SY.user() ? `${secH('الفريق')}<div class="card list">${setRow('users', 'إدارة المشرفين', 'إنشاء حسابات المشرفين والتحكم بها', 'go', 'data-to="/team"')}</div>` : ''}
     ${SY.can('books') ? `${secH('حساباتي')}<div class="card list">${setRow('wallet', 'الواردات والصادرات', 'مصروفات المولدة وقوائم الجهات وتقرير الشهر', 'go', 'data-to="/books"')}</div>` : ''}
     ${secH('الهيكل')}
     <div class="card list">
@@ -589,21 +601,72 @@ export function more() {
     ${secH('البيانات')}
     <div class="card list">
       ${SY.can('subs') ? setRow('list', 'إدخال سريع من نص', 'انسخ الأسماء من الدفتر دفعة واحدة', 'go', 'data-to="/import"') : ''}
-      ${SY.can('data') ? setRow('upload', 'نسخة احتياطية (تصدير)', 'ملف JSON تحفظه أو ترسله', 'export') + setRow('download', 'استعادة نسخة', 'استيراد ملف نسخة احتياطية', 'import-file') : ''}
       ${setRow('clock', 'سجل النشاط', 'من فعل ماذا ومتى', 'go', 'data-to="/log"')}
-      ${gens.length ? '' : setRow('bolt', 'بيانات تجريبية', 'للتجربة فقط', 'seed-demo')}
     </div>
-    ${secH('المزامنة السحابية')}
-    <div id="sync-slot">${syncCard()}</div>
     <div id="push-slot"></div>
     ${secH('الطباعة')}
     <div class="card list">${setRow('printer', 'الطابعة', printerName() ? `المحددة: ${esc(printerName())}` : 'غير محددة · اضغط للاختيار', 'printer-pick')}${setRow('check', 'طباعة تجريبية', 'تأكد من وضوح الطباعة', 'printer-test')}${setRow('printer', 'الطباعة التلقائية', st.autoPrint !== false ? 'مفعّلة: يُطبع الوصل فور التسديد بالضغط المطوّل' : 'متوقفة', 'toggle-autoprint')}</div>
     ${secH('التطبيق')}
-    <div class="card list">${setRow('download', 'البحث عن تحديث', `الإصدار الحالي: ${currentBuild() || 'تجريبي'} · يُنزَّل من GitHub ويُثبَّت مباشرة`, 'update-check')}</div>
-    <p class="foot">حسابات المولدة · الإصدار 1.2</p>
+    <div class="card list">${setRow('download', 'البحث عن تحديث', `الإصدار الحالي: ${currentBuild() || 'تجريبي'} · يُنزَّل من GitHub ويُثبَّت مباشرة`, 'update-check')}${setRow('edit', 'طلب تعديل', 'اكتب أو سجّل ما تريد تعديله وسيصل المبرمج عبر واتساب', 'go', 'data-to="/request"')}</div>
+    <p class="foot">حسابات المولدة · الإصدار <bdi>1.2.${currentBuild() || 0}</bdi> · برمجة رضوان</p>
   </main>`;
   return { tab: 'more', html };
 }
+
+/* ───────── الدردشة ───────── */
+export function chatListHtml(id) {
+  const msgs = S.chatWith(id); const me = S.myId();
+  if (!msgs.length) return `<div class="empty">${icon('chat', 'big')}<h3>ابدأ المحادثة</h3><p>الرسائل رسمية وتصل للطرف الآخر كإشعار حتى والتطبيق مغلق.</p></div>`;
+  let day = ''; const p2 = (n) => String(n).padStart(2, '0');
+  return msgs.map((m) => {
+    const d = new Date(m.at); const dk = `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())}`;
+    const sep = dk !== day ? `<div class="cdate"><span>${dk}</span></div>` : ''; day = dk;
+    return `${sep}<div class="bub ${m.from === me ? 'mine' : 'theirs'}"><p>${esc(m.body)}</p><small>${p2(d.getHours())}:${p2(d.getMinutes())}</small></div>`;
+  }).join('');
+}
+export function chatView({ id }) {
+  const other = teamProfiles().find((p) => p.id === id) || { id, name: 'مستخدم', role: 'supervisor', avatar: '' };
+  const html = `<header class="appbar chat-hd"><div class="ab-row"><button class="ab-btn" data-act="back" aria-label="رجوع">${icon('back')}</button>${profAvatar(other)}<div class="ab-title"><h1>${esc(other.name)}</h1><p>${ROLE[other.role] || 'مشرف'}</p></div></div></header>
+  <main class="body chat-body"><div id="chat-list">${chatListHtml(id)}</div></main>
+  <form class="chat-bar" data-form="chat" data-to="${id}"><input name="body" placeholder="اكتب رسالة…" autocomplete="off" enterkeyhint="send"><button class="send" type="submit" aria-label="إرسال">${icon('send')}</button></form>`;
+  return { tab: 'more', html, bare: true, live: 'chat' };
+}
+
+/* ───────── طلب تعديل ───────── */
+export function requestView() {
+  const reqs = JSON.parse(localStorage.getItem('gl.reqs') || '[]').slice(0, 8);
+  const html = appbar({ title: 'طلب تعديل', sub: 'يصل المبرمج عبر واتساب' }) + `
+  <main class="body" id="req-body">
+    <div id="req-main"></div>
+    ${reqs.length ? `${secH('طلباتي السابقة')}<div class="card list">${reqs.map((r) => `<div class="li"><span class="n-ic ${r.type === 'voice' ? 'info' : 'warn'}">${icon(r.type === 'voice' ? 'mic' : 'text')}</span><div class="grow"><b>${esc(r.type === 'voice' ? 'تسجيل صوتي' : r.text.slice(0, 60))}</b><small>${new Date(r.at).toLocaleString('en-GB')}</small></div><button class="mini sq" data-act="req-resend" data-id="${r.id}" aria-label="إعادة إرسال">${icon('send')}</button></div>`).join('')}</div>` : ''}
+  </main>`;
+  return { tab: 'more', html, live: 'request' };
+}
+
+/* ───────── تسليم التطبيق ───────── */
+export function handoverView() {
+  if (!SY.isManager()) return notFound();
+  const sup = (SY.teamList() || []).filter((u) => u.role === 'supervisor');
+  const me = SY.user();
+  const html = appbar({ title: 'تسليم التطبيق', sub: 'للمدير فقط' }) + `
+  <main class="body">
+    <div class="banner warn">${icon('alert')}<span>خطوة لا رجعة فيها: تُحذف بيانات المشتركين والديون والتسديدات والملاحظات والحسابات المالية من كل الأجهزة. صدّر ما تحتاجه قبل ذلك.</span></div>
+    <form class="card" data-form="handover" id="hv-form">
+      <h3 class="card-h">ما يُحذف</h3>
+      <label class="permrow" style="border-top:0"><input type="checkbox" name="keep" checked><span class="sw"></span><div class="grow"><b>إبقاء المولدات والفيزات والكابينات</b><small>موقوف: يُحذف الهيكل كله أيضًا</small></div></label>
+      <h3 class="card-h" style="margin-top:14px">حذف حسابات المشرفين</h3>
+      ${sup.length ? sup.map((u) => `<label class="permrow"><input type="checkbox" name="del_${u.id}"><span class="sw"></span><div class="grow"><b>${esc(u.display)}</b><small>@${esc(u.username)}</small></div></label>`).join('') : '<p class="muted sm">لا توجد حسابات مشرفين.</p>'}
+      <h3 class="card-h" style="margin-top:14px">حساب المدير</h3>
+      <p class="muted sm" style="margin-bottom:10px">الحساب الباقي: <b>${esc(me ? me.display : '')}</b> · @${esc(me ? me.username : '')}</p>
+      <label class="field"><span>كلمة مرور جديدة للمدير (6 أحرف فأكثر)</span><input name="pw" dir="ltr" value="${ui.hvPw || (ui.hvPw = genPw())}" autocomplete="off" required></label>
+      <p class="hint">تُطبع مع اسم المستخدم في بطاقة تسلّمها للمدير.</p>
+      <label class="field"><span>للتأكيد اكتب كلمة: <b>تصفير</b></span><input name="ok" autocomplete="off" required></label>
+      <button class="btn danger block lg" type="submit">${icon('trash')}تصفير وتسليم</button>
+    </form>
+  </main>`;
+  return { tab: 'more', html, live: 'team' };
+}
+const genPw = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; for (let i = 0; i < 8; i++) s += c[Math.floor(Math.random() * c.length)]; return s; };
 
 export function log() {
   const l = S.raw().log;
@@ -630,6 +693,6 @@ export function importView() {
 }
 
 export const routes = {
-  home, gen: generator, table: tableView, cab: cabinet, sub: subscriber, notes, subs, debts, more, log, import: importView, books, party, team, prices, sounds,
+  home, gen: generator, table: tableView, chat: chatView, request: requestView, handover: handoverView, cab: cabinet, sub: subscriber, notes, subs, debts, more, log, import: importView, books, party, team, prices, sounds,
 };
 export { ymAdd, ymParse };

@@ -291,11 +291,15 @@ public class GLWatchService extends Service {
         if (!r.isNull("cursor")) next = r.optString("cursor", cur);
         JSONArray it = r.optJSONArray("items");
         String me = p.getString("name", "");
+        String uid = p.getString("uid", "");
         for (int i = 0; it != null && i < it.length(); i++) {
           JSONObject o = it.optJSONObject(i);
-          if (o == null || !"log".equals(o.optString("kind"))) continue;
+          if (o == null) continue;
+          String kd = o.optString("kind");
           JSONObject d = o.optJSONObject("data");
-          if (d != null && !me.equals(d.optString("by", ""))) out.put(d);
+          if (d == null) continue;
+          if ("log".equals(kd)) { if (!me.equals(d.optString("by", ""))) out.put(d); }
+          else if ("chat".equals(kd) && uid.equals(d.optString("to", "")) && !uid.equals(d.optString("from", ""))) out.put(d);
         }
       }
       if (out.length() > 0) { ev(this, "سحب " + out.length() + " حركة جديدة من الآخرين"); show(out); }
@@ -326,10 +330,16 @@ public class GLWatchService extends Service {
     if (fresh.isEmpty()) { ev(this, "وصلت " + items.length() + " حركة قديمة جدًا (أكثر من 10 دقائق) فتُجوهلت"); return; }
     if (fresh.size() > 3) {
       JSONObject last = fresh.get(fresh.size() - 1);
-      post(100, "حسابات المولدة", fresh.size() + " حركات جديدة — آخرها: " + last.optString("text"), "/log", last.optLong("at", now));
+      String lt = last.has("body") ? last.optString("fromName", "") + ": " + last.optString("body") : last.optString("text");
+      post(100, "حسابات المولدة", fresh.size() + " حركات جديدة — آخرها: " + lt, "/log", last.optLong("at", now));
       return;
     }
     for (JSONObject d : fresh) {
+      if (d.has("body") && d.has("from")) {
+        String fn = d.optString("fromName", "");
+        post(200 + (int) (d.optLong("at", now) % 700), fn.isEmpty() ? "رسالة جديدة" : fn, d.optString("body"), "/chat/" + d.optString("from"), d.optLong("at", now));
+        continue;
+      }
       String sub = d.optString("subId", "");
       String k = d.optString("k", "");
       String route = !sub.isEmpty() ? "/sub/" + sub : "note".equals(k) ? "/notes" : "/log";

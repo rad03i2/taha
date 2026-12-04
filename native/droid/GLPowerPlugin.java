@@ -106,11 +106,55 @@ public class GLPowerPlugin extends Plugin {
         .putString("key", call.getString("key", ""))
         .putString("token", tok)
         .putString("ws", call.getString("ws", ""))
-        .putString("name", call.getString("name", ""));
+        .putString("name", call.getString("name", ""))
+        .putString("uid", call.getString("uid", ""));
     if (!tok.equals(old)) e.remove("cursor");
     e.apply();
     try { GLWatchService.start(getContext()); } catch (Exception ex) { /* الخدمة لا تبدأ من الخلفية */ }
     call.resolve();
+  }
+
+  // ───── واتساب: نص أو ملف صوتي إلى رقم محدد ─────
+  private static final String[] WA = { "com.whatsapp", "com.whatsapp.w4b" };
+  private boolean installed(String pkg) {
+    try { getContext().getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; }
+  }
+
+  @PluginMethod
+  public void openWhatsApp(PluginCall call) {
+    String phone = call.getString("phone", "").replaceAll("[^0-9]", "");
+    String text = call.getString("text", "");
+    try {
+      Uri u = Uri.parse("https://wa.me/" + phone + "?text=" + Uri.encode(text));
+      Intent i = new Intent(Intent.ACTION_VIEW, u);
+      for (String pk : WA) { if (installed(pk)) { i.setPackage(pk); break; } }
+      if (!launch(i)) { call.reject("no whatsapp"); return; }
+      call.resolve();
+    } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+  }
+
+  @PluginMethod
+  public void whatsappSend(PluginCall call) {
+    String phone = call.getString("phone", "").replaceAll("[^0-9]", "");
+    String text = call.getString("text", "");
+    String name = call.getString("file", "");
+    String mime = call.getString("mime", "audio/wav");
+    try {
+      File f = new File(getContext().getCacheDir(), name);
+      if (!f.exists()) { call.reject("file missing"); return; }
+      Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+      Intent i = new Intent(Intent.ACTION_SEND);
+      i.setType(mime);
+      i.putExtra(Intent.EXTRA_STREAM, uri);
+      if (!text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+      i.putExtra("jid", phone + "@s.whatsapp.net");
+      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      String pk = null;
+      for (String c : WA) { if (installed(c)) { pk = c; break; } }
+      if (pk != null) i.setPackage(pk);
+      if (!launch(pk != null ? i : Intent.createChooser(i, "إرسال التسجيل"))) { call.reject("no whatsapp"); return; }
+      call.resolve();
+    } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
   }
 
   @PluginMethod

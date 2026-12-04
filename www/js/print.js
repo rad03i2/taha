@@ -1,7 +1,7 @@
 // واجهة الطباعة: اختيار الطابعة (بلوتوث)، معاينة الوصل، الطباعة والمشاركة كصورة.
 import * as S from './store.js';
 import { openSheet, closeSheet, icon, toast, hideToast, money as _m } from './ui.js';
-import { loadFonts, payReceiptDoc, statementDoc, debtDoc, testDoc, toEscPos, toBase64 } from './receipt.js';
+import { loadFonts, payReceiptDoc, statementDoc, debtDoc, testDoc, credDoc, toEscPos, toBase64 } from './receipt.js';
 import { esc } from './util.js';
 import { sfx } from './fx.js';
 
@@ -124,6 +124,7 @@ export async function shareDebt(id) {
   const e = S.live('debts').find((x) => x.id === id); if (!e) return toast('القيد غير موجود');
   await loadFonts(); const c = debtDoc(e, { color: false }); if (c) shareImage(c, `debt-${stamp()}.png`);
 }
+export async function printCred(c) { await loadFonts(); showPreview(() => credDoc(c), 'بيانات دخول المدير', 'manager-login.png'); }
 export async function printTest() { await loadFonts(); showPreview(() => testDoc(), 'طباعة تجريبية', 'test.png'); }
 
 // قائمة «طباعة الوصل» في شاشة المشترك

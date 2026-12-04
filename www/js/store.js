@@ -31,8 +31,10 @@ const blank = () => ({
   ledger: [],
   parties: [],
   prices: [],
+  profiles: [],
+  chat: [],
   log: [],
-  sync: { cfg: null, pushed: {}, lastPull: '' },
+  sync: { cfg: null, pushed: {}, lastPull: '', epoch: 0 },
   settingsAt: 0,
 });
 
@@ -87,7 +89,7 @@ function migrate(d) {
   const b = blank();
   const out = { ...b, ...d, settings: { ...b.settings, ...(d.settings || {}) } };
   delete out.settings.currency; delete out.settings.digits;
-  for (const k of ['generators', 'phases', 'cabinets', 'connections', 'subscribers', 'debts', 'notes', 'log', 'receipts', 'ledger', 'parties', 'prices']) {
+  for (const k of ['generators', 'phases', 'cabinets', 'connections', 'subscribers', 'debts', 'notes', 'log', 'receipts', 'ledger', 'parties', 'prices', 'profiles', 'chat']) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
   if (!out.records || typeof out.records !== 'object') out.records = {};
@@ -107,7 +109,7 @@ export const onChange = (fn) => { listeners.add(fn); return () => listeners.dele
 
 /* ───────── أساسيات ───────── */
 const SHARED_SETTINGS = ['pricePerAmp'];
-export const SYNC_KINDS = ['generators', 'phases', 'cabinets', 'connections', 'subscribers', 'debts', 'notes', 'records', 'log', 'receipts', 'ledger', 'parties', 'prices'];
+export const SYNC_KINDS = ['generators', 'phases', 'cabinets', 'connections', 'subscribers', 'debts', 'notes', 'records', 'log', 'receipts', 'ledger', 'parties', 'prices', 'profiles', 'chat'];
 export const settings = () => db.settings;
 export const raw = () => db;
 export const live = (k) => db[k].filter((x) => !x.deleted);
@@ -630,13 +632,50 @@ export function dirtyItems(limit = 400) {
 }
 export function markPushed(items) { items.forEach((i) => { db.sync.pushed[i.key] = i.ts; }); scheduleSave(); }
 export function setSyncCfg(cfg) { db.sync.cfg = cfg; if (!cfg) { db.sync.pushed = {}; db.sync.lastPull = ''; } changed(); }
+// ───── جيل البيانات: بعد «تسليم التطبيق» تمسح الأجهزة بياناتها المحلية ─────
+export const epochOf = () => db.sync.epoch || 0;
+export function setEpoch(e) { db.sync.epoch = e; scheduleSave(); }
+export function resetLocal(keepStructure = true) {
+  const keep = keepStructure ? ['generators', 'phases', 'cabinets'] : [];
+  for (const k of SYNC_KINDS) { if (k === 'records') db.records = {}; else if (!keep.includes(k)) db[k] = []; }
+  db.unread = 0; db.sync.pushed = {}; db.sync.lastPull = '';
+  changed();
+}
+
+/* ───── الملفات الشخصية والدردشة ───── */
+export const myId = () => db.settings.uid || '';
+export const profiles = () => live('profiles');
+export function upsertProfile({ id, name, role, avatar }) {
+  const cur = db.profiles.find((p) => p.id === id);
+  const patch = { name, role, deleted: false }; if (avatar !== undefined) patch.avatar = avatar;
+  if (cur) {
+    if (cur.name === name && cur.role === role && (avatar === undefined || cur.avatar === avatar) && !cur.deleted) return cur;
+    Object.assign(cur, patch); stamp(cur); changed(); return cur;
+  }
+  const p = add('profiles', { id, avatar: avatar || '', ...patch });
+  return p;
+}
+const readKey = 'gl.chatRead';
+const readMap = () => { try { return JSON.parse(localStorage.getItem(readKey) || '{}'); } catch (e) { return {}; } };
+export function chatWith(otherId) {
+  const me = myId();
+  return live('chat').filter((m) => (m.from === me && m.to === otherId) || (m.from === otherId && m.to === me)).sort((a, b) => a.at - b.at);
+}
+export const chatUnreadFrom = (otherId) => { const r = readMap()[otherId] || 0; return live('chat').filter((m) => m.from === otherId && m.to === myId() && m.at > r).length; };
+export const chatUnread = () => { const me = myId(); const r = readMap(); return live('chat').filter((m) => m.to === me && m.at > (r[m.from] || 0)).length; };
+export function chatMarkRead(otherId) { const r = readMap(); r[otherId] = Date.now() + 1; try { localStorage.setItem(readKey, JSON.stringify(r)); } catch (e) { /* لا شيء */ } }
+export function sendChat(toId, body) {
+  const t = Date.now();
+  return add('chat', { from: myId(), fromName: db.settings.user || '', to: toId, body: String(body).slice(0, 2000), at: t });
+}
+
 export function setLastPull(c) { db.sync.lastPull = c; scheduleSave(); }
 export const unread = () => db.unread || 0;
 export function addUnread(k) { db.unread = (db.unread || 0) + k; scheduleSave(); listeners.forEach((f) => f('remote')); }
 export function clearUnread() { if (db.unread) { db.unread = 0; scheduleSave(); } }
 export function applyRemote(items, { notify = false } = {}) {
-  let n = 0; const fresh = [];
-  const me = db.settings.user || '';
+  let n = 0; const fresh = []; const chat = [];
+  const me = db.settings.user || ''; const myId = db.settings.uid || '';
   for (const { kind, data } of items) {
     if (!data || !data.id) continue;
     const ts = tsOf(data);
@@ -648,7 +687,7 @@ export function applyRemote(items, { notify = false } = {}) {
       if (!cur || ts > tsOf(cur)) { db.records[data.id] = data; n++; }
     } else if (SYNC_KINDS.includes(kind)) {
       const arr = db[kind]; const i = arr.findIndex((x) => x.id === data.id);
-      if (i < 0) { arr.push(data); n++; if (notify && kind === 'log' && data.by && data.by !== me) fresh.push(data); } else if (ts > tsOf(arr[i])) { arr[i] = data; n++; }
+      if (i < 0) { arr.push(data); n++; if (notify && kind === 'log' && data.by && data.by !== me) fresh.push(data); if (notify && kind === 'chat' && myId && data.to === myId && data.from !== myId) chat.push(data); } else if (ts > tsOf(arr[i])) { arr[i] = data; n++; }
     }
   }
   if (n) {
@@ -656,5 +695,5 @@ export function applyRemote(items, { notify = false } = {}) {
     if (db.log.length > 400) db.log.length = 400;
     changed('remote');
   } else scheduleSave();
-  return { n, fresh };
+  return { n, fresh, chat };
 }

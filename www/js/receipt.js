@@ -348,6 +348,31 @@ export function testDoc() {
   return d.done();
 }
 
+/* ───── بطاقة بيانات دخول المدير (للتسليم) ───── */
+export function credDoc({ name, username, password }) {
+  const d = new Doc(); const now = Date.now();
+  header(d, 'بيانات دخول المدير');
+  d.text('حسابات المولدة', { size: 24, weight: 800, align: 'center', lh: 1.4 });
+  d.text('احتفظ بهذه الورقة في مكان آمن ولا تشاركها مع أحد.', { size: 18, weight: 600, align: 'center', lh: 1.5 });
+  d.dash();
+  d.row('الاسم', name || '—', { size: 22, vw: 800 });
+  d.dash();
+  d.text('اسم المستخدم', { size: 19, weight: 600, align: 'center', lh: 1.3 });
+  d.x.direction = 'ltr'; d.text(username || '', { size: 32, weight: 800, align: 'center', lh: 1.4 }); d.x.direction = 'rtl';
+  d.gap(4);
+  d.text('كلمة المرور', { size: 19, weight: 600, align: 'center', lh: 1.3 });
+  d.x.direction = 'ltr'; d.text(password || '', { size: 36, weight: 800, align: 'center', lh: 1.4 }); d.x.direction = 'rtl';
+  d.dash();
+  d.text('١) ثبّت التطبيق وافتحه.', { size: 18, weight: 600, lh: 1.5 });
+  d.text('٢) أدخل اسم المستخدم وكلمة المرور أعلاه.', { size: 18, weight: 600, lh: 1.5 });
+  d.text('٣) من «المزيد ← إدارة المشرفين» أنشئ حسابات المشرفين.', { size: 18, weight: 600, lh: 1.5 });
+  d.text('٤) غيّر كلمة المرور بعد أول دخول إن رغبت.', { size: 18, weight: 600, lh: 1.5 });
+  d.text(`صدرت في ${dateStr(now)}  ${timeStr(now)}`, { size: 16, weight: 500, align: 'center', lh: 1.4 });
+  d.gap(2).text('حسابات المولدة - برمجة رضوان', { size: 16, weight: 700, align: 'center', lh: 1.45 });
+  d.zig().gap(4);
+  return d.done();
+}
+
 /* ───── ESC/POS ───── */
 // يحوّل اللوحة (عرضها 384) إلى أوامر طباعة نقطية على دفعات من 64 سطرًا (متوافقة مع الطابعات الصغيرة)
 export function toEscPos(canvas) {

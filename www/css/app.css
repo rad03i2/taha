@@ -513,3 +513,44 @@ input.vol { width: 100%; height: 36px; accent-color: var(--primary); margin: 4px
 .chip.free { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); color: var(--primary); }
 .mt.tn-off { opacity: .45; background: transparent; border: 1.5px dashed var(--ink3); color: var(--ink3); } .mt.tn-off small { color: var(--ink3); }
 .stepper input[readonly] { color: var(--primary); font-size: 15px; }
+
+/* ───── الملفات الشخصية والدردشة وطلب التعديل ───── */
+.profs { padding: 4px 14px; }
+.prof { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
+.prof + .prof { border-top: 1px solid var(--line); }
+.prof .grow { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.prof b { font-size: 16px; line-height: 1.3; }
+.prof .you { color: var(--ink3); font-weight: 600; }
+.av.big { width: 52px; height: 52px; border-radius: 50%; font-size: 21px; }
+.av.img { padding: 0; overflow: hidden; border-radius: 50%; background: var(--surface2); }
+.av.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.av.img:not(.big) { width: 40px; height: 40px; }
+.chat-btn { position: relative; width: 44px; height: 44px; border-radius: 16px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); flex: none; transition: transform .1s; }
+.chat-btn:active { transform: scale(.92); }
+.chat-btn .badge { top: -4px; inset-inline-end: -4px; }
+.chat-hd .av { background: rgba(255, 255, 255, .2); color: #fff; }
+.chat-body { padding-bottom: 86px; min-height: 60vh; }
+.bub { max-width: 82%; width: fit-content; padding: 9px 13px 6px; border-radius: 18px; margin: 5px 0; box-shadow: var(--sh); position: relative; }
+.bub p { white-space: pre-wrap; word-break: break-word; font-size: 15.5px; line-height: 1.55; }
+.bub small { display: block; font-size: 11px; opacity: .7; margin-top: 2px; text-align: end; direction: ltr; }
+.bub.mine { margin-inline-start: 0; margin-inline-end: auto; background: linear-gradient(145deg, var(--primary2), var(--primary)); color: #fff; border-end-start-radius: 6px; }
+.bub.mine small { color: #fff; }
+.bub.theirs { margin-inline-start: auto; margin-inline-end: 0; background: var(--surface); border-end-end-radius: 6px; }
+.cdate { text-align: center; margin: 12px 0 6px; } .cdate span { display: inline-block; padding: 3px 12px; border-radius: 99px; background: var(--line); color: var(--ink2); font-size: 12px; font-weight: 700; direction: ltr; }
+.chat-bar { position: fixed; bottom: 0; inset-inline: 0; max-width: 560px; margin: 0 auto; z-index: 40; display: flex; gap: 8px; padding: 10px 12px calc(10px + var(--safe-b)); background: var(--surface); border-top: 1px solid var(--line); }
+.chat-bar input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border-radius: 24px; border: 1.5px solid var(--line); background: var(--surface2); outline: 0; font-size: 16px; }
+.chat-bar input:focus { border-color: var(--primary); background: var(--surface); }
+.chat-bar .send { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; flex: none; background: linear-gradient(145deg, var(--primary2), var(--primary)); color: #fff; box-shadow: 0 4px 12px rgba(30, 84, 214, .3); }
+.chat-bar .send:active { transform: scale(.92); }
+.chat-bar .send .ic { transform: scaleX(-1); }
+.rq-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.rq-card { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 22px 10px; border-radius: var(--r); background: var(--surface); box-shadow: var(--sh); transition: transform .1s; }
+.rq-card:active { transform: scale(.97); }
+.rq-card .ic { width: 40px; height: 40px; padding: 9px; border-radius: 14px; background: var(--primary-soft); color: var(--primary); }
+.rq-card b { font-size: 16px; } .rq-card small { font-size: 12.5px; }
+.rq-rec { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 22px 14px; }
+.rec-btn { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, var(--primary2), var(--primary)); box-shadow: 0 8px 22px rgba(30, 84, 214, .35); }
+.rec-btn .ic { width: 34px; height: 34px; }
+.rec-btn.on { background: var(--bad); box-shadow: 0 0 0 calc(6px + 22px * var(--lvl, 0)) color-mix(in srgb, var(--bad) 22%, transparent); transition: box-shadow .12s; }
+.rec-t { font-size: 26px; font-variant-numeric: tabular-nums; direction: ltr; }
+.prof .you { display: inline; margin-inline-start: 4px; }

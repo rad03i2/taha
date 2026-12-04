@@ -3,7 +3,7 @@ import { debounce } from './util.js';
 import * as S from './store.js';
 import { applyDigits, closeSheet, sheetOpen, icon, toast, hideToast, banner } from './ui.js';
 import { nav } from './nav.js';
-import { routes, ui, resetViewState, cabinetList, subsList, loginView, syncCard } from './views.js';
+import { routes, ui, resetViewState, cabinetList, subsList, loginView, chatListHtml } from './views.js';
 import { actions, handleSubmit, holdInfo, holdDone, updateSheet, tableTap } from './forms.js';
 import { mountTable, tableBusy } from './table.js';
 import { silentCheck } from './update.js';
@@ -11,6 +11,7 @@ import * as SY from './sync.js';
 import { initHold, hold } from './hold.js';
 import { unlockAudio, wireTapSounds, sfx } from './fx.js';
 import { ACT, FORM, ROUTE } from './perms.js';
+import { mountRequest } from './request.js';
 import { startWatch, askPowerOnce, pushCardHtml, hasNative, takeRoute } from './push.js';
 
 const $view = document.getElementById('view');
@@ -24,13 +25,13 @@ function parse() {
   return { name: name || 'home', id };
 }
 
-let lastRoute = '';
+let lastRoute = ''; let liveOff = null;
 let current = null;
 const scrolls = new Map(); const trail = [];
 function renderTabs(active, hidden) {
   $tabs.hidden = hidden;
   $tabs.innerHTML = TABS.map(([k, t, ic, to]) => {
-    const nb = k === 'notes' ? S.ix().notesOpen : k === 'more' ? S.unread() : 0;
+    const nb = k === 'notes' ? S.ix().notesOpen : k === 'more' ? S.unread() + S.chatUnread() : 0;
     const badge = nb ? `<i class="badge">${nb}</i>` : '';
     return `<a class="tab ${k === active ? 'on' : ''}" href="#${to}"><span class="tab-ic">${icon(ic)}${badge}</span><span>${t}</span></a>`;
   }).join('');
@@ -49,6 +50,7 @@ function render(keepScroll) {
     if (back) { trail.pop(); y = scrolls.get(key) || 0; } else { trail.push(key); if (trail.length > 60) trail.shift(); }
     resetViewState(); lastRoute = key;
   }
+  if (liveOff) { liveOff(); liveOff = null; }
   const gate = SY.gateRequired();
   const need = ROUTE[r.name];
   const fn = gate ? loginView : (need && !SY.can(need)) ? routes.home : routes[r.name] || routes.home;
@@ -77,6 +79,12 @@ function schedule(keep = true, soft = false) {
   if (rafId) return;
   rafId = requestAnimationFrame(() => {
     rafId = 0; const k = wantKeep; const sf = wantSoft; wantKeep = true; wantSoft = true;
+    const rt = parse();
+    if (!SY.gateRequired() && lastRoute === `${rt.name}/${rt.id || ''}`) {
+      // الدردشة: نحدّث قائمة الرسائل فقط كي لا تضيع الكتابة. طلب التعديل: لا يُعاد رسمه من المزامنة
+      if (rt.name === 'request' && sf) return;
+      if (rt.name === 'chat') { const l = document.getElementById('chat-list'); if (l) { const nb = window.innerHeight + window.scrollY >= document.body.scrollHeight - 140; l.innerHTML = chatListHtml(rt.id); applyDigits(l); S.chatMarkRead(rt.id); if (nb) window.scrollTo(0, 1e7); return; } }
+    }
     if (k && sf && (hold.active || typing() || tableBusy())) { deferred = true; return; }
     deferred = false; render(k);
   });
@@ -110,6 +118,8 @@ async function fillPush() {
 
 function mountLive(kind) {
   if (!kind) return;
+  if (kind === 'chat') { S.chatMarkRead(parse().id); window.scrollTo(0, 1e7); return; }
+  if (kind === 'request') { liveOff = mountRequest(document.getElementById('req-main')); return; }
   if (kind === 'table') { mountTable(document.getElementById('tbl'), { year: ui.tyear, onTap: tableTap }); return; }
   const q = document.getElementById('q');
   const list = document.getElementById('list');
@@ -210,9 +220,7 @@ function wireNative() {
   unlockAudio(); wireTapSounds();
   initHold({ info: holdInfo, onDone: holdDone });
   SY.onStatus(() => {
-    // بطاقة المزامنة تُحدَّث في مكانها دون إعادة رسم الصفحة
-    const slot = document.getElementById('sync-slot');
-    if (slot) { slot.innerHTML = syncCard(); applyDigits(slot); }
+    if (parse().name === 'handover') return schedule(true, true);
     if (parse().name === 'team' || SY.gateRequired() || document.querySelector('.welcome, .login')) schedule(true);
   });
   render(false);

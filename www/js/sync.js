@@ -35,6 +35,8 @@ const MSG = {
   'weak password': 'كلمة المرور قصيرة (6 أحرف على الأقل)',
   'manager only': 'هذه العملية للمدير فقط',
   forbidden: 'انتهت الجلسة، سجّل الدخول من جديد',
+  'Could not find the function': 'قاعدة البيانات تحتاج تحديثًا: شغّل ملف schema.sql من جديد في Supabase',
+  PGRST202: 'قاعدة البيانات تحتاج تحديثًا: شغّل ملف schema.sql من جديد في Supabase',
 };
 const friendly = (e) => {
   if (e.name === 'AbortError') return 'انتهت مهلة الاتصال';
@@ -75,6 +77,14 @@ function adopt(r) {
   if (!r || r.error) throw new Error(r?.error || 'bad credentials');
   S.setSyncCfg({ token: r.token, user: r.user });
   S.setSetting('user', r.user.display);
+  S.setSetting('uid', r.user.id);
+  publishProfile();
+}
+// ملفي الشخصي يُنشر للجميع (الاسم والصفة والصورة) ليظهر في «المزيد» ويستعمله الدردشة
+export function publishProfile() {
+  const u = user(); if (!u) return;
+  if (S.settings().uid !== u.id) S.setSetting('uid', u.id);
+  S.upsertProfile({ id: u.id, name: u.display, role: u.role });
 }
 export async function login(username, password) {
   let r;
@@ -90,6 +100,20 @@ export async function setup({ name, display, username, password }) {
 }
 // إيقاف خدمة التنبيهات الأصلية (أندرويد) عند الخروج أو انتهاء الجلسة
 const stopWatch = () => { try { const W = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.GLPower; if (W) W.stopWatch(); } catch (e) { /* لا شيء */ } };
+// ───── تسليم التطبيق (للمدير) ─────
+export const userDelete = (id) => teamCall('user_delete', { p_user: id });
+export const workspaceReset = async (keepStructure) => {
+  const e = await authed('workspace_reset', { p_keep_structure: keepStructure });
+  S.resetLocal(keepStructure); S.setEpoch(e); publishProfile();
+  return e;
+};
+// تغيير كلمة مرور المدير الحالي ثم دخول بالجديدة (الجلسات القديمة تُنهى)
+export async function rotatePassword(newPw) {
+  const u = user(); if (!u) throw new Error('forbidden');
+  await authed('user_update', { p_user: u.id, p_display: null, p_password: newPw, p_active: null, p_perms: null });
+  const r = await rpc('login', { p_username: u.username, p_password: newPw });
+  adopt(r);
+}
 export async function logout() {
   stopWatch();
   try { if (cfg()) await authed('logout', {}); } catch (e) { /* نتجاهل */ }
@@ -100,7 +124,7 @@ export async function refreshMe() {
   try {
     const u = await authed('me', {});
     if (u && (u.role !== cfg().user.role || u.display !== cfg().user.display || JSON.stringify(u.perms || {}) !== JSON.stringify(cfg().user.perms || {}))) {
-      S.setSyncCfg({ ...cfg(), user: u }); S.setSetting('user', u.display);
+      S.setSyncCfg({ ...cfg(), user: u }); S.setSetting('user', u.display); publishProfile();
     }
   } catch (e) { expired(e); }
 }
@@ -145,13 +169,21 @@ function announce(list) {
   });
   S.addUnread(list.length);
 }
+function announceChat(list) {
+  const last = list[list.length - 1];
+  if (location.hash.startsWith(`#/chat/${last.from}`)) { S.chatMarkRead(last.from); return; } // المحادثة مفتوحة
+  banner({ title: last.fromName || 'رسالة', body: last.body, ic: 'chat', onTap: () => nav.go(`/chat/${last.from}`) });
+}
 async function pull() {
   const first = !S.syncState().lastPull;
   for (let guard = 0; guard < 40; guard++) {
     const since = S.syncState().lastPull || '1970-01-01T00:00:00Z';
     const r = await authed('sync_pull', { p_since: since });
+    // «تسليم التطبيق»: ارتفع جيل البيانات في الخادم فنمسح بياناتنا المحلية ونسحب من جديد
+    if (r && typeof r.epoch === 'number' && r.epoch > S.epochOf()) { S.resetLocal(true); S.setEpoch(r.epoch); S.setLastPull(''); publishProfile(); continue; }
     if (!r || !r.n) return;
     const res = S.applyRemote(r.items, { notify: !first });
+    if (res.chat.length) announceChat(res.chat);
     S.setLastPull(r.cursor);
     if (res.fresh.length) announce(res.fresh);
     if (r.n < 2000) return;
@@ -232,5 +264,5 @@ export function start() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) rt.close(); else { skip = 0; rt.open(); syncNow(); refreshMe(); } });
   window.addEventListener('online', () => { skip = 0; rt.open(); syncNow(); });
   window.addEventListener('offline', () => rt.close());
-  rt.open(); refreshMe(); syncNow();
+  publishProfile(); rt.open(); refreshMe(); syncNow();
 }
