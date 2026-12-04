@@ -581,7 +581,7 @@ export function more() {
   const html = appbar({ title: 'المزيد', back: false, sub: 'الإعدادات والبيانات' }) + `
   <main class="body">
     ${team.length ? `${secH('الفريق')}<div class="card profs">${team.map((p) => profCard(p, p.id === S.myId())).join('')}</div>` : ''}
-    ${SY.isManager() && SY.user() ? `<div class="card list">${setRow('users', 'إدارة المشرفين', 'إنشاء حسابات المشرفين والتحكم بها', 'go', 'data-to="/team"')}${setRow('shield', 'تسليم التطبيق', 'تصفير البيانات وحذف حسابات وطباعة بيانات دخول المدير', 'go', 'data-to="/handover"')}</div>` : ''}
+    ${SY.isManager() && SY.user() ? `<div class="card list">${setRow('users', 'إدارة المشرفين', 'إنشاء حسابات المشرفين والتحكم بها', 'go', 'data-to="/team"')}</div>` : ''}
     ${secH('الحساب والتسعير')}
     <div class="card list">
       ${SY.user() ? '' : setRow('user', 'اسمك', esc(st.user || 'غير محدد'), 'set-user')}
@@ -693,6 +693,6 @@ export function importView() {
 }
 
 export const routes = {
-  home, gen: generator, table: tableView, chat: chatView, request: requestView, handover: handoverView, cab: cabinet, sub: subscriber, notes, subs, debts, more, log, import: importView, books, party, team, prices, sounds,
+  home, gen: generator, table: tableView, chat: chatView, request: requestView, cab: cabinet, sub: subscriber, notes, subs, debts, more, log, import: importView, books, party, team, prices, sounds,
 };
 export { ymAdd, ymParse };
