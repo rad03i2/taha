@@ -53,6 +53,7 @@ const P = {
   volume: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
   battery: '<rect x="3" y="8" width="16" height="9" rx="2.4"/><path d="M21 11v3"/><path d="M8 11v3M12 11v3"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>',
+  logout: '<path d="M9 4.5H6.5A2.5 2.5 0 0 0 4 7v10a2.5 2.5 0 0 0 2.5 2.5H9"/><path d="M15 8l4 4-4 4M19 12H9.5"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.6"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   vibrate: '<rect x="8" y="3.5" width="8" height="17" rx="2.4"/><path d="M4.5 8v8M19.5 8v8"/>',
 };
