@@ -570,7 +570,7 @@ export function teamProfiles() {
 const profCard = (p, isMe) => `<div class="prof ${isMe ? 'me' : ''}">
   ${profAvatar(p, true)}
   <div class="grow"><b style="white-space:nowrap">${esc(p.name)}${isMe ? ' <small class="you">(أنت)</small>' : ''}</b><span class="chip ${p.role === 'manager' ? 'paid' : 'free'}">${ROLE[p.role] || 'مشرف'}</span></div>
-  ${isMe ? `<button class="mini sq" data-act="avatar-pick" data-silent="1" aria-label="تغيير الصورة">${icon('camera')}</button><button class="mini" data-act="logout" aria-label="تسجيل الخروج">${icon('logout')}خروج</button>`
+  ${isMe ? `<button class="mini sq" data-act="avatar-pick" data-silent="1" aria-label="تغيير الصورة">${icon('camera')}</button>`
     : `<button class="chat-btn" data-act="go" data-to="/chat/${p.id}" aria-label="دردشة">${icon('chat')}${S.chatUnreadFrom(p.id) ? `<i class="badge">${S.chatUnreadFrom(p.id)}</i>` : ''}</button>`}
 </div>`;
 
