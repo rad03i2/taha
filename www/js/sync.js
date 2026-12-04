@@ -75,6 +75,9 @@ function expired(e) {
 /* ───── الدخول والخروج ───── */
 function adopt(r) {
   if (!r || r.error) throw new Error(r?.error || 'bad credentials');
+  // حساب مختلف عن آخر من دخل هذا الجهاز: لا نُبقي بياناته القديمة ولا نرفعها للخادم
+  const prev = S.settings().uid;
+  if (prev && prev !== r.user.id) S.resetLocal(true);
   S.setSyncCfg({ token: r.token, user: r.user });
   S.setSetting('user', r.user.display);
   S.setSetting('uid', r.user.id);
