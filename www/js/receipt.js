@@ -174,14 +174,17 @@ class Doc {
 /* ───── أجزاء مشتركة ───── */
 const who = () => S.settings().user || '';
 const shortId = (id) => String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '——';
-const genShort = (gen) => {
-  const n = (gen && gen.name) || '';
-  if (/قديم/.test(n)) return 'ق';
-  if (/جديد/.test(n)) return 'ج';
-  return [...n.replace(/^ال/, '').replace(/^مولدة\s*/, '')][0] || '';
+// اسم المولدة كاملًا وواضحًا في الوصل: «مولدة قديمة» أو «مولدة جديدة» (بلا اختصار بحرف)
+const genLabel = (gen) => {
+  const n = String((gen && gen.name) || '').trim();
+  if (/قديم/.test(n)) return 'مولدة قديمة';
+  if (/جديد/.test(n)) return 'مولدة جديدة';
+  const t = n.replace(/^ال/, '').replace(/^مولدة\s*/, '').trim();
+  return t ? `مولدة ${t}` : 'مولدة';
 };
 const phaseShort = (ph) => { const m = String((ph && ph.name) || '').match(/\d+/); return m ? `فيز ${m[0]}` : (ph && ph.name) || ''; };
-const locShort = (sub) => { const { gen, phase } = S.pathOf(sub); return `مولدة ${genShort(gen)} · ${phaseShort(phase)}`; };
+// الموقع في الوصل: المولدة + الفيز فقط (لا كابينة ولا رقم جوزة)
+const locShort = (sub) => { const { gen, phase } = S.pathOf(sub); return [genLabel(gen), phaseShort(phase)].filter(Boolean).join(' · '); };
 const monthNum = (ym) => { const { y, m } = ymParse(ym); return `${y} / شهر ${m}`; };
 const periodOf = (ym) => { const { y, m } = ymParse(ym); const last = new Date(y, m, 0).getDate(); return `من 1/${m}/${y} إلى ${last}/${m}/${y}`; };
 const dmy = (ts) => { const d = new Date(ts); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };

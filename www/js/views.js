@@ -8,6 +8,7 @@ import { personAvatar } from './avatars.js';
 import { PERMS } from './perms.js';
 import { currentBuild } from './update.js';
 import { printerName } from './print.js';
+import { lockSummary } from './lock.js';
 
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || '';
 // تاريخ ووقت مصغّران يتسعان داخل مربع الشهر: سطر للتاريخ (سنة/شهر/يوم) وسطر للساعة
@@ -405,7 +406,7 @@ export function notes() {
     : (list.length ? `<div class="card list">${list.map(noteRow).join('')}</div>` : empty('note', tab === 'open' ? 'لا توجد ملاحظات مفتوحة' : 'لا توجد ملاحظات منتهية', 'سجّل الأعطال والمتابعات: واير مقطوع، جوزة طافية…'));
   const html = appbar({ title: 'الملاحظات', back: false, sub: `${open.length} مفتوحة` }) + `
   <div class="toolbar"><div class="seg light">${tabBtn('open', 'مفتوحة', open.length)}${tabBtn('done', 'منتهية', done.length)}${tabBtn('special', 'خاصة', special.length)}</div></div>
-  <main class="body">${body}</main>
+  <main class="body">${body}<div class="fab-gap"></div></main>
   ${tab === 'special' ? `<button class="fab" data-act="add-special">${icon('plus')}<span>ملاحظة خاصة</span></button>` : `<button class="fab" data-act="add-note">${icon('plus')}<span>ملاحظة</span></button>`}`;
   return { tab: 'notes', html };
 }
@@ -488,6 +489,23 @@ export function loginView() {
   return { tab: 'home', html, bare: true };
 }
 
+// بعد الدخول: نحمّل البيانات من السحابة فقط (لا يُعرض شيء من بيانات الجهاز القديمة)
+export function loadingView() {
+  const stt = SY.status(); const bad = stt.state === 'err';
+  const html = `
+<div class="login">
+  <div class="lg-top">
+    <div class="w-logo">${icon('bolt')}</div>
+    <h1>حسابات المولدة</h1>
+    <p>${esc(SY.user()?.display || '')}</p>
+  </div>
+  <div class="card lg-card ld-card">
+    ${bad ? `<p class="ld-t bad">${icon('alert')}${esc(stt.err || 'تعذّر الاتصال')}</p><p class="muted sm">تُحمَّل بياناتك من السحابة، ولا تُعرض بيانات قديمة من الجهاز. تأكد من الإنترنت ثم أعد المحاولة.</p><button class="btn primary block lg" data-act="sync-retry" data-silent="1">إعادة المحاولة</button>` : `<div class="spinner" aria-hidden="true"></div><p class="ld-t">جارٍ تحميل بياناتك من السحابة…</p><p class="muted sm">لحظات فقط</p>`}
+  </div>
+</div>`;
+  return { tab: 'home', html, bare: true };
+}
+
 const userRow = (x) => `<div class="li"><span class="dot ${x.active ? 'ok' : 'bad'}"></span><div class="grow"><b>${esc(x.display)}</b><small>@${esc(x.username)} · ${x.role === 'manager' ? 'مدير' : x.active ? 'مشرف' : 'مشرف موقوف'}${x.role === 'supervisor' && PERMS.some((p) => (x.perms || {})[p.k] === false) ? ' · صلاحيات محدودة' : ''}</small></div>${x.role === 'manager' ? '' : `<button class="mini sq" data-act="user-menu" data-id="${x.id}" aria-label="خيارات">${icon('more')}</button>`}</div>`;
 export function team() {
   if (!SY.isManager()) return notFound();
@@ -556,8 +574,17 @@ export const profAvatar = (p, big = false) => personAvatar(p, big); // أيقو�
 // الفريق: ملفي أولًا ثم الباقون (مع من أنشأهم المدير ولم يدخلوا بعد)
 export function teamProfiles() {
   const me = S.myId(); const map = new Map();
-  for (const p of S.profiles()) map.set(p.id, { id: p.id, name: p.name, role: p.role, icon: p.icon });
-  for (const t of SY.teamList() || []) if (!map.has(t.id)) map.set(t.id, { id: t.id, name: t.display, role: t.role });
+  const ros = SY.roster();
+  if (ros) {
+    // قائمة الخادم هي المرجع: لا تظهر حسابات محذوفة ولا تغيب حسابات موجودة. الملف الشخصي يضيف الأيقونة فقط
+    const icons = new Map(S.profiles().map((p) => [p.id, p.icon]));
+    for (const t of ros) if (t.active !== false || t.id === me) map.set(t.id, { id: t.id, name: t.display, role: t.role, icon: icons.get(t.id) });
+    if (!map.has(me) && SY.user()) map.set(me, { id: me, name: SY.user().display, role: SY.user().role, icon: icons.get(me) });
+  } else {
+    // لم تصل القائمة بعد (أو الخادم قديم): نعتمد الملفات الشخصية المنشورة وقائمة المدير
+    for (const p of S.profiles()) map.set(p.id, { id: p.id, name: p.name, role: p.role, icon: p.icon });
+    for (const t of SY.teamList() || []) if (!map.has(t.id)) map.set(t.id, { id: t.id, name: t.display, role: t.role });
+  }
   const all = [...map.values()].filter((p) => p.name);
   const mine = all.filter((p) => p.id === me); const others = all.filter((p) => p.id !== me);
   others.sort((a, b) => (a.role === 'manager' ? 0 : 1) - (b.role === 'manager' ? 0 : 1) || a.name.localeCompare(b.name, 'ar'));
@@ -597,10 +624,13 @@ export function more() {
     <div class="card list">
       ${SY.can('subs') ? setRow('list', 'إدخال سريع من نص', 'انسخ الأسماء من الدفتر دفعة واحدة', 'go', 'data-to="/import"') : ''}
       ${setRow('clock', 'سجل النشاط', 'من فعل ماذا ومتى', 'go', 'data-to="/log"')}
+      ${SY.can('data') ? setRow('download', 'تصدير نسخة احتياطية', 'للطوارئ · تُحفظ في مكان تختاره', 'export-backup') : ''}
     </div>
     <div id="push-slot"></div>
     ${secH('الطباعة')}
     <div class="card list">${setRow('printer', 'الطابعة', printerName() ? `المحددة: ${esc(printerName())}` : 'غير محددة · اضغط للاختيار', 'printer-pick')}${setRow('check', 'طباعة تجريبية', 'تأكد من وضوح الطباعة', 'printer-test')}${setRow('printer', 'الطباعة التلقائية', st.autoPrint !== false ? 'مفعّلة: يُطبع الوصل فور التسديد بالضغط المطوّل' : 'متوقفة', 'toggle-autoprint')}</div>
+    ${secH('الأمان')}
+    <div class="card list">${setRow('lock', 'قفل التطبيق', esc(lockSummary()), 'lock-open')}</div>
     ${secH('التطبيق')}
     <div class="card list">${setRow('download', 'البحث عن تحديث', `الإصدار الحالي: ${currentBuild() || 'تجريبي'} · يُنزَّل من GitHub ويُثبَّت مباشرة`, 'update-check')}${setRow('edit', 'طلب تعديل', 'اكتب أو سجّل ما تريد تعديله وسيصل المبرمج عبر واتساب', 'go', 'data-to="/request"')}</div>
     <p class="foot">حسابات المولدة · الإصدار <bdi>1.2.${currentBuild() || 0}</bdi> · برمجة رضوان</p>

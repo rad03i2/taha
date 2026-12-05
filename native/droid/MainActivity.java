@@ -2,6 +2,7 @@ package com.taha.generator;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -11,6 +12,8 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(GLPrintPlugin.class);
     registerPlugin(GLContactsPlugin.class);
     super.onCreate(savedInstanceState);
+    // بلا تمطّط/توهّج عند نهاية التمرير (أندرويد 12 يمطّط الصفحة كلها فيتحرك الشريط السفلي معها)
+    try { getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER); } catch (Exception e) { /* لا شيء */ }
     capture(getIntent());
   }
 

@@ -8,6 +8,8 @@ export const available = () => !!(SUPABASE_URL && SUPABASE_KEY);
 export const cfg = () => S.syncState().cfg;
 export const user = () => (cfg() ? cfg().user : null);
 export const gateRequired = () => available() && !cfg();
+// بعد الدخول وقبل اكتمال أول سحب من السحابة: لا نعرض بيانات ولا نرفع شيئًا
+export const loading = () => available() && !!cfg() && !S.syncReady();
 export const role = () => (cfg() ? cfg().user.role : 'manager'); // بدون سحابة = مدير محلي
 export const isManager = () => role() === 'manager';
 // صلاحيات المشرف: المدير (أو الوضع المحلي) يملك الكل، والمشرف كل شيء ما لم يوقفه المدير
@@ -69,24 +71,25 @@ async function rpc(fn, body, timeout = 20000) {
 const authed = (fn, body) => rpc(fn, { p_token: cfg().token, ...body });
 
 function expired(e) {
-  if (e && (e.message || '').includes('forbidden') && cfg()) { rt.close(); stopWatch(); S.setSyncCfg(null); set({ state: 'idle', err: '' }); return true; }
+  // الجلسة انتهت أو أُوقف الحساب: نمسح بيانات الجهاز كلها (لا تبقى ولا تُستعاد)، والدخول الجديد يسحبها من السحابة
+  if (e && (e.message || '').includes('forbidden') && cfg()) { rt.close(); stopWatch(); S.wipeAll(); S.setSyncCfg(null); team = null; set({ state: 'idle', err: '' }); return true; }
   return false;
 }
 
 /* ───── الدخول والخروج ───── */
-function adopt(r) {
+function adopt(r, { wipe = true } = {}) {
   if (!r || r.error) throw new Error(r?.error || 'bad credentials');
-  // حساب مختلف عن آخر من دخل هذا الجهاز: لا نُبقي بياناته القديمة ولا نرفعها للخادم
-  const prev = S.settings().uid;
-  if (prev && prev !== r.user.id) S.resetLocal(true);
+  // كل دخول جديد يبدأ من الصفر مهما كان السبب: نمسح بيانات هذا الجهاز كلها فلا تُستعاد ولا تُرفع للخادم أبدًا،
+  // ثم تُسحب البيانات من السحابة فقط (وعلامة «اكتمل أول سحب» تمنع أي رفع قبل ذلك).
+  if (wipe) S.wipeAll();
   S.setSyncCfg({ token: r.token, user: r.user });
   S.setSetting('user', r.user.display);
   S.setSetting('uid', r.user.id);
-  publishProfile();
+  if (!wipe) publishProfile(); // تجديد الجلسة فقط (تغيير كلمة المرور): البيانات سليمة. وفي الدخول الجديد يُنشر الملف الشخصي بعد أول سحب
 }
 // ملفي الشخصي يُنشر للجميع (الاسم والصفة والصورة) ليظهر في «المزيد» ويستعمله الدردشة
 export function publishProfile() {
-  const u = user(); if (!u) return;
+  const u = user(); if (!u || !S.syncReady()) return; // قبل أول سحب قد يوجد ملفي الشخصي (بأيقونته) في السحابة فلا نكتب فوقه
   if (S.settings().uid !== u.id) S.setSetting('uid', u.id);
   S.upsertProfile({ id: u.id, name: u.display, role: u.role });
 }
@@ -108,7 +111,7 @@ const stopWatch = () => { try { const W = window.Capacitor && window.Capacitor.P
 export const userDelete = (id) => teamCall('user_delete', { p_user: id });
 export const workspaceReset = async (keepStructure) => {
   const e = await authed('workspace_reset', { p_keep_structure: keepStructure });
-  S.resetLocal(keepStructure); S.setEpoch(e); publishProfile();
+  S.wipeAll(); S.setEpoch(e); S.setSyncReady(false); syncNow();
   return e;
 };
 // تغيير كلمة مرور المدير الحالي ثم دخول بالجديدة (الجلسات القديمة تُنهى)
@@ -116,12 +119,12 @@ export async function rotatePassword(newPw) {
   const u = user(); if (!u) throw new Error('forbidden');
   await authed('user_update', { p_user: u.id, p_display: null, p_password: newPw, p_active: null, p_perms: null });
   const r = await rpc('login', { p_username: u.username, p_password: newPw });
-  adopt(r);
+  adopt(r, { wipe: false });
 }
 export async function logout() {
   stopWatch();
   try { if (cfg()) await authed('logout', {}); } catch (e) { /* نتجاهل */ }
-  rt.close(); S.setSyncCfg(null); team = null; set({ state: 'idle', err: '', at: 0 });
+  rt.close(); S.wipeAll(); S.setSyncCfg(null); team = null; set({ state: 'idle', err: '', at: 0 });
 }
 export async function refreshMe() {
   if (!cfg()) return;
@@ -134,12 +137,25 @@ export async function refreshMe() {
 }
 
 /* ───── إدارة المشرفين (للمدير) ───── */
-let team = null;
+let team = null; let rosterAt = 0;
 export const teamList = () => team;
-export async function loadTeam() {
+export const roster = () => S.roster();
+// المدير: قائمة الحسابات الكاملة (اسم المستخدم والصلاحيات) وتُستعمل أيضًا قائمةً للفريق في «المزيد»
+async function fetchTeam(quiet) {
   if (!cfg() || !isManager()) return;
-  try { team = await authed('users_list', {}); notify(); } catch (e) { if (!expired(e)) { toast(friendly(e)); } }
+  try { team = await authed('users_list', {}); rosterAt = Date.now(); S.setRoster(team); notify(); } catch (e) { if (!expired(e) && !quiet) toast(friendly(e)); }
 }
+export const loadTeam = () => fetchTeam(false);
+// أسماء الفريق لكل الأدوار: تظهر في «المزيد» والدردشة فور فتحها دون المرور بشاشة المشرفين.
+// المصدر الموثوق هو الخادم (فلا تظهر حسابات محذوفة ولا تغيب حسابات موجودة). تُخزَّن محليًا فتظهر فورًا في الفتحات التالية.
+export async function loadRoster(force = false) {
+  if (!cfg() || !S.syncReady()) return;
+  if (!force && Date.now() - rosterAt < 20000) return;
+  rosterAt = Date.now();
+  if (isManager()) return fetchTeam(true);
+  try { S.setRoster(await authed('team_list', {})); } catch (e) { expired(e); /* خادم قديم بلا team_list: نكتفي بالملفات الشخصية */ }
+}
+function loadTeamSoon() { setTimeout(() => loadRoster(true), 30); }
 const teamCall = async (fn, body) => {
   try { const r = await authed(fn, body); await loadTeam(); return r; } catch (e) { if (expired(e)) throw new Error(MSG.forbidden); throw new Error(friendly(e)); }
 };
@@ -153,6 +169,7 @@ export const updateUser = (id, { display = null, password = null, active = null,
 
 /* ───── الدفع والسحب ───── */
 async function push() {
+  if (!S.syncReady()) return; // لا رفع أبدًا قبل اكتمال أول سحب من السحابة
   for (let guard = 0; guard < 40; guard++) {
     const items = S.dirtyItems(300);
     if (!items.length) return;
@@ -184,19 +201,21 @@ function announceChat(list) {
   banner({ title: last.fromName || 'رسالة', body: last.body, ic: 'chat', onTap: () => nav.go(`/chat/${last.from}`) });
 }
 async function pull() {
-  const first = !S.syncState().lastPull;
+  let first = !S.syncState().lastPull;
   for (let guard = 0; guard < 40; guard++) {
     const since = S.syncState().lastPull || '1970-01-01T00:00:00Z';
     const r = await authed('sync_pull', { p_since: since });
-    // «تسليم التطبيق»: ارتفع جيل البيانات في الخادم فنمسح بياناتنا المحلية ونسحب من جديد
-    if (r && typeof r.epoch === 'number' && r.epoch > S.epochOf()) { S.resetLocal(true); S.setEpoch(r.epoch); S.setLastPull(''); publishProfile(); continue; }
-    if (!r || !r.n) return;
+    // ارتفع جيل البيانات في الخادم (تصفير): نمسح بيانات الجهاز كلها ونسحب من جديد، قبل أي رفع
+    if (r && typeof r.epoch === 'number' && r.epoch > S.epochOf()) { S.wipeAll(); S.setEpoch(r.epoch); first = true; continue; }
+    if (!r || !r.n) break;
     const res = S.applyRemote(r.items, { notify: !first });
     if (res.chat.length) announceChat(res.chat);
     S.setLastPull(r.cursor);
     if (res.fresh.length) announce(res.fresh);
-    if (r.n < 2000) return;
+    if (r.n < 2000) break;
   }
+  // اكتمل أول سحب بعد الدخول: تُعرض البيانات ويبدأ الرفع، ثم يُنشر ملفي الشخصي (بعد أن وصلت أيقونتي المحفوظة)
+  if (!S.syncReady()) { S.setSyncReady(true); publishProfile(); loadTeamSoon(); }
 }
 
 /* ───── قناة لحظية (Supabase Realtime Broadcast) ─────
@@ -237,8 +256,7 @@ export async function syncNow(opt = {}) {
   st.busy = true;
   if (opt.loud || st.state !== 'ok') set({ state: 'sync', err: '' });
   try {
-    await push();
-    await pull();
+    await pull();   // السحب أولًا دائمًا (كشف التصفير قبل أي رفع)، ثم الرفع
     await push();
     skip = 0;
     st.busy = false; st.at = Date.now();
@@ -267,11 +285,11 @@ export function start() {
     if (skip > 0) { skip--; return; }
     ticks++;
     if (!rt.joined || ticks % 4 === 0) syncNow(); // مع القناة اللحظية يكفي استطلاع احتياطي كل 12 ثانية
-    if (ticks % 20 === 0) refreshMe();
+    if (ticks % 20 === 0) { refreshMe(); loadRoster(); }
     if (!rt.joined) rt.open();
   }, POLL_MS);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) rt.close(); else { skip = 0; rt.open(); syncNow(); refreshMe(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) rt.close(); else { skip = 0; rt.open(); syncNow(); refreshMe(); loadRoster(); } });
   window.addEventListener('online', () => { skip = 0; rt.open(); syncNow(); });
   window.addEventListener('offline', () => rt.close());
-  publishProfile(); rt.open(); refreshMe(); syncNow();
+  publishProfile(); rt.open(); refreshMe(); syncNow(); loadRoster(true);
 }

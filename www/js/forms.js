@@ -9,6 +9,7 @@ import { sfx, haptic } from './fx.js';
 import { PERMS } from './perms.js';
 import { startWatch, stopWatch, askPowerOnce, power } from './push.js';
 import { checkUpdate, downloadAndInstall, install, currentBuild } from './update.js';
+import { openLockSettings } from './lock.js';
 import { zoomBy, fitView } from './table.js';
 import { printMenu, printReceipt, printStatement, printDebt, pickPrinter, printTest, autoPrintReceipt, printerSaved, canPrintNative, shareReceipt, shareDebt, printCred } from './print.js';
 import * as RQ from './request.js';
@@ -649,8 +650,24 @@ export const actions = {
   'ledger-del': async (el) => { if (await confirmBox({ title: 'حذف هذه الحركة؟', ok: 'حذف', danger: true })) S.upd('ledger', el.dataset.id, { deleted: true }); },
   'party-add': () => openSheet(`<form data-form="party"><h3 class="sh-title">قائمة جديدة</h3><label class="field"><span>اسم الجهة</span><input name="name" placeholder="مثال: أبو الغاز، الصناعة، محلات محمود" autocomplete="off" required autofocus></label><button class="btn primary block lg" type="submit">إنشاء</button></form>`),
   'party-del': async (el) => { if (await confirmBox({ title: 'حذف القائمة؟', text: 'تُحذف حركاتها أيضًا.', ok: 'حذف', danger: true })) { const id = el.dataset.id; S.live('ledger').filter((e) => e.partyId === id).forEach((e) => S.upd('ledger', e.id, { deleted: true })); S.upd('parties', id, { deleted: true }); nav.back(); } },
+  // نسخة للطوارئ: على أندرويد تظهر نافذة «حفظ باسم» ليختار المستخدم المكان، وفي المتصفح تُنزَّل كملف
+  'export-backup': async () => {
+    const d = new Date(); const p2 = (n) => String(n).padStart(2, '0');
+    const name = `hesabat-almolada-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}.json`;
+    const json = JSON.stringify(S.backupData());
+    const C = window.Capacitor; const W = C && C.Plugins && C.Plugins.GLPower;
+    if (C && C.isNativePlatform && C.isNativePlatform() && W && W.saveFile) {
+      try { const r = await W.saveFile({ name, mime: 'application/json', data: json }); toast(r && r.saved ? 'تم حفظ النسخة في المكان الذي اخترته' : 'لم يتم الحفظ'); } catch (e) { toast('تعذّر حفظ النسخة'); }
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000); toast('تم تنزيل النسخة');
+  },
+  'lock-open': () => openLockSettings(),
   'sync-now': () => { SY.syncNow({ loud: true }); toast('جارٍ المزامنة…'); },
-  logout: async () => { if (await confirmBox({ title: 'تسجيل الخروج؟', text: 'تبقى بياناتك على الجهاز، وتحتاج للدخول مجددًا.', ok: 'خروج' })) { await SY.logout(); nav.go('/home'); } },
+  'sync-retry': () => { SY.syncNow({ loud: true }); },
+  logout: async () => { if (await confirmBox({ title: 'تسجيل الخروج؟', text: 'تُمسح بيانات هذا الجهاز، وعند الدخول مجددًا تُسحب من السحابة.', ok: 'خروج' })) { await SY.logout(); nav.go('/home'); } },
   'setup-open': () => openSheet(`<form data-form="setup"><h3 class="sh-title">إنشاء المساحة والمدير</h3>
     <p class="hint">تُنفَّذ مرة واحدة فقط من جهاز المدير (حسن). بعدها ينشئ المشرفين من «المزيد ← إدارة المشرفين».</p>
     <label class="field"><span>اسم المولدة / المساحة</span><input name="name" autocomplete="off"></label>
@@ -746,6 +763,7 @@ export const actions = {
     if (on) { const r = await startWatch({ ask: true }); toast(r === 'ok' ? 'تم تفعيل التنبيهات' : 'لم يُمنح إذن الإشعارات. فعّله من إعدادات إشعارات الهاتف'); } else { stopWatch(); toast('أُوقفت التنبيهات خارج التطبيق'); }
   },
   'power-request': () => power.request(),
+  autostart: async () => { const r = await power.autostart(); if (!r.opened) toast('افتح إعدادات التطبيق ← البطارية، واسمح بالتشغيل التلقائي والعمل في الخلفية'); },
   'notif-settings': () => power.notifSettings(),
   'app-settings': () => power.appSettings(),
   'user-perms': (el) => { const x = (SY.teamList() || []).find((u) => u.id === el.dataset.id); if (x) permsSheet(x); },

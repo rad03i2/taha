@@ -37,7 +37,7 @@ P
 M=$A/app/src/main/AndroidManifest.xml
 grep -q 'android.permission.VIBRATE' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.VIBRATE" />#' "$M"
 # permissions: vibration, notifications (Android 13+), battery exemption, background service, start after boot
-for PERM in VIBRATE POST_NOTIFICATIONS REQUEST_IGNORE_BATTERY_OPTIMIZATIONS FOREGROUND_SERVICE FOREGROUND_SERVICE_SPECIAL_USE RECEIVE_BOOT_COMPLETED REQUEST_INSTALL_PACKAGES BLUETOOTH BLUETOOTH_ADMIN BLUETOOTH_CONNECT RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_CONTACTS; do
+for PERM in VIBRATE POST_NOTIFICATIONS REQUEST_IGNORE_BATTERY_OPTIMIZATIONS FOREGROUND_SERVICE FOREGROUND_SERVICE_SPECIAL_USE RECEIVE_BOOT_COMPLETED REQUEST_INSTALL_PACKAGES BLUETOOTH BLUETOOTH_ADMIN BLUETOOTH_CONNECT RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_CONTACTS USE_BIOMETRIC WAKE_LOCK SCHEDULE_EXACT_ALARM USE_EXACT_ALARM; do
   grep -q "android.permission.$PERM\"" "$M" || sed -i "s#<uses-permission android:name=\"android.permission.INTERNET\" />#<uses-permission android:name=\"android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.$PERM\" />#" "$M"
 done
 
@@ -50,13 +50,15 @@ import sys
 p = sys.argv[1]
 s = open(p).read()
 if 'GLWatchService' not in s:
-    s = s.replace('</application>', """    <service android:name=".GLWatchService" android:exported="false" android:foregroundServiceType="specialUse">
+    s = s.replace('</application>', """    <service android:name=".GLWatchService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="team_alerts_realtime" />
         </service>
         <receiver android:name=".GLBootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
     </application>""", 1)
@@ -70,6 +72,16 @@ p = sys.argv[1]
 s = open(p).read()
 if 'okhttp' not in s:
     s = re.sub(r'(?m)^dependencies \{', "dependencies {\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'", s, count=1)
+open(p, 'w').write(s)
+PY
+
+# androidx.biometric (قفل التطبيق: بصمة/نمط/رمز الهاتف)
+python3 - "$A/app/build.gradle" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+if 'androidx.biometric' not in s:
+    s = re.sub(r'(?m)^dependencies \{', "dependencies {\n    implementation 'androidx.biometric:biometric:1.1.0'", s, count=1)
 open(p, 'w').write(s)
 PY
 

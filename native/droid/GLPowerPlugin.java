@@ -1,6 +1,8 @@
 package com.taha.generator;
 
 import android.Manifest;
+import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -8,10 +10,17 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import androidx.activity.result.ActivityResult;
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Locale;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import com.getcapacitor.JSObject;
@@ -19,6 +28,7 @@ import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
@@ -54,6 +64,65 @@ public class GLPowerPlugin extends Plugin {
     i.setData(pkg());
     if (!launch(i)) launch(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
     call.resolve();
+  }
+
+  // شاشات «التشغيل التلقائي» المعروفة عند الشركات التي توقف التطبيقات المغلقة: {كلمة من اسم الشركة, الحزمة, الشاشة}
+  private static final String[][] AUTOSTART = {
+    {"xiaomi", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+    {"redmi", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+    {"poco", "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+    {"huawei", "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+    {"huawei", "com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+    {"honor", "com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+    {"honor", "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+    {"oppo", "com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+    {"oppo", "com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
+    {"realme", "com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+    {"realme", "com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
+    {"oneplus", "com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"},
+    {"vivo", "com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+    {"vivo", "com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+    {"iqoo", "com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+    {"samsung", "com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"},
+    {"tecno", "com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"},
+    {"infinix", "com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"},
+    {"itel", "com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"},
+    {"asus", "com.asus.mobilemanager", "com.asus.mobilemanager.powersaver.PowerSaverSettings"},
+  };
+
+  private static String brand() {
+    return ((Build.MANUFACTURER == null ? "" : Build.MANUFACTURER) + " " + (Build.BRAND == null ? "" : Build.BRAND)).toLowerCase(Locale.ROOT);
+  }
+
+  // مفتاح الشركة إن كانت من الشركات التي تحتاج إعداد «التشغيل التلقائي» (وإلا فارغ)
+  static String oemKey() {
+    String b = brand();
+    if (b.contains("xiaomi") || b.contains("redmi") || b.contains("poco")) return "xiaomi";
+    if (b.contains("huawei") || b.contains("honor")) return "huawei";
+    if (b.contains("oppo") || b.contains("realme")) return "oppo";
+    if (b.contains("oneplus")) return "oneplus";
+    if (b.contains("vivo") || b.contains("iqoo")) return "vivo";
+    if (b.contains("samsung")) return "samsung";
+    if (b.contains("tecno") || b.contains("infinix") || b.contains("itel") || b.contains("transsion")) return "transsion";
+    return "";
+  }
+
+  // يفتح صفحة «التشغيل التلقائي» عند الشركة، وإن لم تُفتح فشاشة إعدادات التطبيق
+  @PluginMethod
+  public void autostart(PluginCall call) {
+    String b = brand();
+    JSObject r = new JSObject();
+    for (String[] a : AUTOSTART) {
+      if (!b.contains(a[0])) continue;
+      Intent i = new Intent();
+      i.setComponent(new ComponentName(a[1], a[2]));
+      if (launch(i)) { r.put("opened", true); call.resolve(r); return; }
+    }
+    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+    i.setData(pkg());
+    launch(i);
+    r.put("opened", false);
+    call.resolve(r);
   }
 
   @PluginMethod
@@ -157,6 +226,82 @@ public class GLPowerPlugin extends Plugin {
     } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
   }
 
+  // ───── قفل التطبيق: بصمة الإصبع أو نمط/رمز/كلمة سر الهاتف (نافذة أندرويد الرسمية) ─────
+  private static final int AUTH = BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+
+  // secure=true إن وُجد للهاتف قفل (بصمة مسجّلة أو نمط أو رمز أو كلمة سر)
+  @PluginMethod
+  public void authState(PluginCall call) {
+    JSObject r = new JSObject();
+    try {
+      int c = BiometricManager.from(getContext()).canAuthenticate(AUTH);
+      r.put("secure", c == BiometricManager.BIOMETRIC_SUCCESS);
+      r.put("code", c);
+    } catch (Exception e) {
+      r.put("secure", false);
+    }
+    call.resolve(r);
+  }
+
+  @PluginMethod
+  public void authenticate(final PluginCall call) {
+    final FragmentActivity act = getActivity();
+    if (act == null) { call.reject("no activity"); return; }
+    final String title = call.getString("title", "فتح التطبيق");
+    final String subtitle = call.getString("subtitle", "");
+    act.runOnUiThread(new Runnable() {
+      @Override public void run() {
+        try {
+          BiometricPrompt.PromptInfo.Builder b = new BiometricPrompt.PromptInfo.Builder()
+              .setTitle(title)
+              .setAllowedAuthenticators(AUTH);
+          if (!subtitle.isEmpty()) b.setSubtitle(subtitle);
+          BiometricPrompt bp = new BiometricPrompt(act, ContextCompat.getMainExecutor(act), new BiometricPrompt.AuthenticationCallback() {
+            @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+              JSObject r = new JSObject(); r.put("ok", true); call.resolve(r);
+            }
+            @Override public void onAuthenticationError(int code, CharSequence msg) {
+              JSObject r = new JSObject(); r.put("ok", false); r.put("code", code); r.put("msg", String.valueOf(msg)); call.resolve(r);
+            }
+          });
+          bp.authenticate(b.build());
+        } catch (Exception e) {
+          call.reject(String.valueOf(e.getMessage()));
+        }
+      }
+    });
+  }
+
+  // ───── حفظ ملف في مكان يختاره المستخدم (نافذة «حفظ باسم» الخاصة بأندرويد، بلا أذونات تخزين) ─────
+  @PluginMethod
+  public void saveFile(PluginCall call) {
+    if (call.getString("data", "").isEmpty()) { call.reject("no data"); return; }
+    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+    i.addCategory(Intent.CATEGORY_OPENABLE);
+    i.setType(call.getString("mime", "application/json"));
+    i.putExtra(Intent.EXTRA_TITLE, call.getString("name", "backup.json"));
+    startActivityForResult(call, i, "saveResult");
+  }
+
+  @ActivityCallback
+  private void saveResult(PluginCall call, ActivityResult result) {
+    if (call == null) return;
+    JSObject r = new JSObject();
+    if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+      r.put("saved", false); call.resolve(r); return;
+    }
+    try {
+      OutputStream os = getContext().getContentResolver().openOutputStream(result.getData().getData(), "wt");
+      if (os == null) { call.reject("no stream"); return; }
+      byte[] b = call.getString("data", "").getBytes("UTF-8");
+      os.write(b); os.flush(); os.close();
+      r.put("saved", true); r.put("bytes", b.length);
+      call.resolve(r);
+    } catch (Exception e) {
+      call.reject(String.valueOf(e.getMessage()));
+    }
+  }
+
   @PluginMethod
   public void watchStatus(PluginCall call) {
     SharedPreferences p = getContext().getSharedPreferences(GLWatchService.PREFS, Context.MODE_PRIVATE);
@@ -172,6 +317,7 @@ public class GLPowerPlugin extends Plugin {
     r.put("flaps", p.getInt("flaps", 0));
     r.put("notifEnabled", androidx.core.app.NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
     r.put("chan", GLWatchService.channelImportance(getContext()));
+    r.put("oem", oemKey());
     call.resolve(r);
   }
 

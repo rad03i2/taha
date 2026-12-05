@@ -12,6 +12,8 @@ create table if not exists public.workspaces (
   created_at timestamptz not null default now()
 );
 alter table public.workspaces add column if not exists epoch int not null default 0;
+-- وقت آخر تصفير (بالميلي ثانية): أي سجل أقدم منه يُرفض في sync_push، فلا تعيد الأجهزة القديمة بيانات محذوفة أبدًا
+alter table public.workspaces add column if not exists reset_at bigint not null default 0;
 create table if not exists public.users (
   id uuid primary key default gen_random_uuid(),
   ws text not null references public.workspaces(id) on delete cascade,
@@ -172,6 +174,14 @@ begin
   return _user_json(t);
 end $$;
 
+-- أسماء الفريق لكل الأدوار (المدير والمشرف): المرجع الموثوق لمن يظهر في «المزيد» والدردشة (بلا اسم مستخدم ولا صلاحيات)
+create or replace function public.team_list(p_token text)
+returns jsonb language plpgsql stable security definer set search_path = public, extensions as $$
+declare u users := _need(p_token);
+begin
+  return coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'display', x.display, 'role', x.role, 'active', x.active) order by x.role, x.created_at) from users x where x.ws = u.ws), '[]'::jsonb);
+end $$;
+
 -- ───── إشعارات الهاتف: خدمة التطبيق في الخلفية تسحب حركات الآخرين فقط (خفيفة، لا تنزّل البيانات) ─────
 -- p_since = null: تُرجع المؤشر الحالي دون عناصر. غير ذلك: سجلات النشاط الجديدة التي كتبها غير المستخدم نفسه.
 create or replace function public.notif_pull(p_token text, p_since timestamptz default null)
@@ -223,10 +233,13 @@ end $$;
 
 create or replace function public.sync_push(p_token text, p_items jsonb)
 returns int language plpgsql security definer set search_path = public, extensions as $$
-declare u users := _need(p_token); it jsonb; n int := 0;
+declare u users := _need(p_token); it jsonb; n int := 0; r bigint;
 begin
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 500 then raise exception 'bad batch'; end if;
+  select reset_at into r from workspaces where id = u.ws;
   for it in select * from jsonb_array_elements(p_items) loop
+    -- سجل أقدم من آخر تصفير = بيانات قديمة من جهاز لم يُحدَّث: يُتجاهل دون خطأ ولا يعود للسحابة أبدًا
+    if (it->>'ts')::bigint < coalesce(r, 0) then continue; end if;
     -- التسعيرات وإعدادات المبلغ للمدير فقط، وباقي الأنواع حسب صلاحيات المشرف (يُتجاهل غير المسموح دون خطأ)
     if (it->>'kind') in ('prices', 'settings') and u.role <> 'manager' then continue; end if;
     if u.role <> 'manager' and coalesce(u.perms ->> _perm_of(it->>'kind'), 'true') = 'false' then continue; end if;
@@ -243,12 +256,18 @@ end $$;
 -- ───── تسليم التطبيق: حذف حساب، وتصفير بيانات المساحة (للمدير فقط) ─────
 create or replace function public.user_delete(p_token text, p_user uuid)
 returns void language plpgsql security definer set search_path = public, extensions as $$
-declare m users := _need(p_token, true); t users;
+declare m users := _need(p_token, true); t users; nts bigint;
 begin
   select * into t from users where id = p_user and ws = m.ws;
   if t.id is null then raise exception 'not found'; end if;
   if t.role = 'manager' then raise exception 'cannot delete manager'; end if;
   delete from users where id = t.id;
+  -- ملفه الشخصي يُعلَّم محذوفًا بتاريخ أحدث من كل نسخة: تحذفه الأجهزة ولا تعيده أجهزة قديمة
+  select greatest(ts, (extract(epoch from clock_timestamp()) * 1000)::bigint) + 1 into nts from records where ws = m.ws and kind = 'profiles' and id = t.id::text;
+  if nts is not null then
+    update records set data = data || jsonb_build_object('deleted', true, 'updatedAt', nts), ts = nts, updated_at = clock_timestamp()
+    where ws = m.ws and kind = 'profiles' and id = t.id::text;
+  end if;
 end $$;
 
 -- p_keep_structure = true: تبقى المولدات والفيزات والكابينات ويُحذف كل ما عداها. ويزداد epoch فتمسح الأجهزة بياناتها المحلية.
@@ -257,13 +276,13 @@ returns int language plpgsql security definer set search_path = public, extensio
 declare m users := _need(p_token, true); e int;
 begin
   delete from records where ws = m.ws and (not p_keep_structure or kind not in ('generators', 'phases', 'cabinets'));
-  update workspaces set epoch = epoch + 1 where id = m.ws returning epoch into e;
+  update workspaces set epoch = epoch + 1, reset_at = (extract(epoch from clock_timestamp()) * 1000)::bigint where id = m.ws returning epoch into e;
   return e;
 end $$;
 
 grant execute on function
   public.setup_workspace(text, text, text, text), public.login(text, text), public.me(text), public.logout(text),
-  public.users_list(text), public.user_create(text, text, text, text, jsonb), public.user_update(text, uuid, text, text, boolean, jsonb),
+  public.users_list(text), public.team_list(text), public.user_create(text, text, text, text, jsonb), public.user_update(text, uuid, text, text, boolean, jsonb),
   public.notif_pull(text, timestamptz), public.user_delete(text, uuid), public.workspace_reset(text, boolean),
   public.sync_pull(text, timestamptz), public.sync_push(text, jsonb)
 to anon, authenticated;

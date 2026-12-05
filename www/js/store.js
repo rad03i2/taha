@@ -35,7 +35,7 @@ const blank = () => ({
   profiles: [],
   chat: [],
   log: [],
-  sync: { cfg: null, pushed: {}, lastPull: '', epoch: 0 },
+  sync: { cfg: null, pushed: {}, lastPull: '', epoch: 0, ready: false, roster: null },
   settingsAt: 0,
 });
 
@@ -98,6 +98,9 @@ function migrate(d) {
   }
   if (!out.records || typeof out.records !== 'object') out.records = {};
   if (!out.sync || typeof out.sync !== 'object') out.sync = { cfg: null, pushed: {}, lastPull: '' };
+  // نسخ قديمة كانت مسجّلة الدخول قبل ظهور علامة «اكتمل أول سحب»: تُعدّ مكتملة. أما الدخول الجديد فيبدأ بمسح كامل وسحب من السحابة
+  if (out.sync.ready === undefined) out.sync.ready = !!out.sync.cfg;
+  if (out.sync.roster === undefined) out.sync.roster = null;
   return out;
 }
 
@@ -611,6 +614,15 @@ export function seedDemo() {
   changed();
 }
 
+// نسخة احتياطية للطوارئ فقط (تُصدَّر ولا تُستعاد من التطبيق أبدًا): بيانات الحساب دون الدردشة والملفات الشخصية ودون أي مفاتيح جلسة
+export function backupData() {
+  const out = { app: 'hesabat-almolada', format: 1, exportedAt: new Date().toISOString(), by: db.settings.user || '', data: {} };
+  for (const k of ['generators', 'phases', 'cabinets', 'connections', 'subscribers', 'debts', 'notes', 'receipts', 'ledger', 'parties', 'prices', 'log']) out.data[k] = db[k];
+  out.data.records = db.records;
+  out.data.settings = { pricePerAmp: db.settings.pricePerAmp };
+  return out;
+}
+
 export { parseNum };
 
 
@@ -636,15 +648,29 @@ export function dirtyItems(limit = 400) {
 }
 export function markPushed(items) { items.forEach((i) => { db.sync.pushed[i.key] = i.ts; }); scheduleSave(); }
 export function setSyncCfg(cfg) { db.sync.cfg = cfg; if (!cfg) { db.sync.pushed = {}; db.sync.lastPull = ''; } changed(); }
-// ───── جيل البيانات: بعد «تسليم التطبيق» تمسح الأجهزة بياناتها المحلية ─────
+// ───── جيل البيانات ─────
 export const epochOf = () => db.sync.epoch || 0;
 export function setEpoch(e) { db.sync.epoch = e; scheduleSave(); }
-export function resetLocal(keepStructure = true) {
-  const keep = keepStructure ? ['generators', 'phases', 'cabinets'] : [];
-  for (const k of SYNC_KINDS) { if (k === 'records') db.records = {}; else if (!keep.includes(k)) db[k] = []; }
-  db.unread = 0; db.sync.pushed = {}; db.sync.lastPull = '';
+// «اكتمل أول سحب من السحابة بعد الدخول»: قبلها لا يُعرض شيء ولا يُرفع شيء
+export const syncReady = () => !!db.sync.ready;
+export function setSyncReady(v) { if (!!db.sync.ready === !!v) return; db.sync.ready = !!v; changed(); }
+// مسح كل بيانات الحساب من هذا الجهاز (تبقى إعدادات الجهاز فقط: المظهر والصوت...). لا استرداد محلي أبدًا:
+// ما يعود إلا بالسحب من السحابة، وبهذا لا تعود بيانات قديمة ولا تُرفع إلى الخادم.
+export function wipeAll() {
+  for (const k of SYNC_KINDS) { if (k === 'records') db.records = {}; else db[k] = []; }
+  db.unread = 0; db.settingsAt = 0; db.settings.pricePerAmp = 0;
+  db.sync = { cfg: db.sync.cfg, pushed: {}, lastPull: '', epoch: 0, ready: false, roster: null };
   changed();
 }
+// أعضاء الفريق من الخادم (المصدر الموثوق لمن يظهر في «المزيد» والدردشة)
+export const roster = () => db.sync.roster || null;
+export function setRoster(list) {
+  const next = list ? list.map((u) => ({ id: u.id, display: u.display, role: u.role, active: u.active !== false })) : null;
+  if (JSON.stringify(next) === JSON.stringify(db.sync.roster || null)) return false;
+  db.sync.roster = next; changed('remote'); return true;
+}
+// عدد التغييرات التي لم تُرفع بعد (لإظهار حالة «بانتظار الرفع» دون اتصال)
+export const pendingCount = () => (db && db.sync && db.sync.ready ? dirtyItems(100000).length : 0);
 
 /* ───── الملفات الشخصية والدردشة ───── */
 export const myId = () => db.settings.uid || '';

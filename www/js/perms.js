@@ -5,7 +5,7 @@ export const PERMS = [
   { k: 'debts', t: 'الديون', d: 'تسجيل الديون وتسديدها' },
   { k: 'notes', t: 'الملاحظات', d: 'إضافة الملاحظات وإنهاؤها وحذفها' },
   { k: 'books', t: 'الواردات والصادرات', d: 'شاشة «حساباتي» وقوائم الجهات وتقرير الشهر' },
-  { k: 'data', t: 'النسخ الاحتياطي والاستيراد', d: 'تصدير واستعادة البيانات والبيانات التجريبية' },
+  { k: 'data', t: 'النسخ الاحتياطي والاستيراد', d: 'تصدير نسخة احتياطية والبيانات التجريبية' },
 ];
 
 // الإجراء (data-act) ← الصلاحية المطلوبة. العناصر المقابلة تُخفى من الواجهة ويُمنع تنفيذها.
@@ -18,7 +18,7 @@ export const ACT = {
   'tbl-pay': 'pay', 'tbl-partial': 'pay', 'tbl-cancel': 'pay',
   'add-note': 'notes', 'add-special': 'notes', 'note-done': 'notes', 'note-del': 'notes',
   'ledger-add': 'books', 'ledger-del': 'books', 'party-add': 'books', 'party-del': 'books',
-  export: 'data', 'import-file': 'data', 'seed-demo': 'data',
+  export: 'data', 'export-backup': 'data', 'import-file': 'data', 'seed-demo': 'data',
 };
 // النموذج (data-form) ← الصلاحية
 export const FORM = { pay: 'pay', sub: 'subs', gen: 'subs', phases: 'subs', cab: 'subs', conn: 'subs', import: 'subs', debt: 'debts', 'debt-edit': 'debts', note: 'notes', special: 'notes', ledger: 'books', party: 'books' };

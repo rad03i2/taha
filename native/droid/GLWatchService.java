@@ -1,12 +1,15 @@
 package com.taha.generator;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
@@ -17,6 +20,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -43,6 +48,12 @@ import org.json.JSONObject;
 /**
  * خدمة تعمل في الخلفية (Foreground Service) تحافظ على اتصال بقناة Supabase Realtime وتعرض إشعارات الهاتف
  * لحركات بقية الفريق فور حدوثها، حتى والتطبيق مغلق وبعد إعادة تشغيل الهاتف. لا تحتاج Firebase.
+ *
+ * طبقات الموثوقية (من الأقوى للأضعف):
+ *  1) قناة Realtime لحظية + نبضة كل 10 ثوانٍ، وقفل تشغيل المعالج (WakeLock) كي لا ينام الهاتف فتتوقف النبضات.
+ *  2) سحب احتياطي كل دقيقة (notif_pull) وعند عودة الشبكة وعند إضاءة الشاشة.
+ *  3) منبّه (AlarmManager) كل 3 دقائق يوقظ الخدمة أو يعيد تشغيلها إن أنهتها الشركة المصنّعة، ومنبّه فوري عند مسح التطبيق من القائمة.
+ *  4) إعادة تشغيل بعد إقلاع الهاتف أو تحديث التطبيق (GLBootReceiver) + START_STICKY.
  */
 public class GLWatchService extends Service {
   static volatile boolean appVisible = false;
@@ -55,6 +66,10 @@ public class GLWatchService extends Service {
   static final String CH_ALERT = "gl-alerts-2";
   static final String CH_ALERT_OLD = "gl-alerts";
   static final int FG_ID = 1;
+  static final String ACT_WD = "com.taha.generator.WATCHDOG";
+  static final long WD_MS = 3 * 60 * 1000L;            // دورة المنبّه الاحتياطي
+  static final long MAX_AGE_MS = 24 * 60 * 60 * 1000L; // لا نعرض حركات أقدم من يوم
+  static volatile GLWatchService inst;
 
   private final Handler h = new Handler(Looper.getMainLooper());
   private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -66,6 +81,8 @@ public class GLWatchService extends Service {
   private int seq = 0;
   private String url = "", key = "", token = "", ws = "";
   private ConnectivityManager.NetworkCallback netCb;
+  private PowerManager.WakeLock wl;
+  private BroadcastReceiver screenRx;
   private volatile long lastRx = 0;     // آخر رسالة وصلت من القناة (لاكتشاف الانقطاع الصامت)
   private long serverMs = 0; // وقت الخادم من ترويسة Date (لتفادي فرق ساعة الهاتف)
 
@@ -75,7 +92,67 @@ public class GLWatchService extends Service {
   }
 
   static void stop(Context c) {
+    cancelWd(c);
     c.stopService(new Intent(c, GLWatchService.class));
+  }
+
+  // ───── المنبّه الاحتياطي: يعمل حتى لو أُنهيت العملية، ويصل الخدمة عبر GLBootReceiver ─────
+  private static PendingIntent wdIntent(Context c) {
+    Intent i = new Intent(c, GLBootReceiver.class).setAction(ACT_WD);
+    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+    return PendingIntent.getBroadcast(c, 77, i, fl);
+  }
+
+  static void scheduleWd(Context c, long delayMs) {
+    try {
+      AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+      if (am == null) return;
+      PendingIntent pi = wdIntent(c);
+      long at = SystemClock.elapsedRealtime() + delayMs;
+      if (Build.VERSION.SDK_INT < 23) { am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi); return; }
+      try {
+        // الدقيق مسموح بلا طلب على أندرويد 12 فما دون، وعلى 13+ بإذن USE_EXACT_ALARM المعلن في المانيفست
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+        else am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+      } catch (SecurityException se) {
+        am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, pi);
+      }
+    } catch (Exception e) { /* لا شيء */ }
+  }
+
+  static void cancelWd(Context c) {
+    try { ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(wdIntent(c)); } catch (Exception e) { /* لا شيء */ }
+  }
+
+  // نبضة من المنبّه والخدمة حيّة في هذه العملية: نتأكد من الاتصال ونسحب دون قطع القناة
+  static void poke() {
+    final GLWatchService s = inst;
+    if (s != null) s.h.post(new Runnable() { @Override public void run() { s.watchdog(); } });
+  }
+
+  private void watchdog() {
+    if (!alive) return;
+    holdWake();
+    if (!joined || System.currentTimeMillis() - lastRx > 40000) { closeSock(); connect(); }
+    pollNow();
+    scheduleWd(this, WD_MS);
+  }
+
+  // قفل تشغيل المعالج: بدونه ينام الهاتف والشاشة مطفأة فتتوقف نبضات القناة ويقطعها الخادم
+  private void holdWake() {
+    try {
+      if (wl == null) {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GL:watch");
+        wl.setReferenceCounted(false);
+      }
+      if (!wl.isHeld()) wl.acquire();
+    } catch (Exception e) { /* لا شيء */ }
+  }
+
+  private void dropWake() {
+    try { if (wl != null && wl.isHeld()) wl.release(); } catch (Exception e) { /* لا شيء */ }
+    wl = null;
   }
 
   static void clearAlerts(Context c) {
@@ -93,6 +170,7 @@ public class GLWatchService extends Service {
     super.onCreate();
     alive = true;
     running = true;
+    inst = this;
     http = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build();
     if (Build.VERSION.SDK_INT >= 24) {
       try {
@@ -105,6 +183,20 @@ public class GLWatchService extends Service {
         cm.registerDefaultNetworkCallback(netCb);
       } catch (Exception e) { netCb = null; }
     }
+    // عند إضاءة الشاشة: نسحب فورًا ونعيد الاتصال إن كان مقطوعًا
+    try {
+      screenRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+          h.post(new Runnable() { @Override public void run() {
+            if (!alive) return;
+            if (!joined) { closeSock(); connect(); }
+            pollNow();
+          } });
+        }
+      };
+      IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+      if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenRx, f, Context.RECEIVER_NOT_EXPORTED); else registerReceiver(screenRx, f);
+    } catch (Exception e) { screenRx = null; }
   }
 
   @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -112,18 +204,30 @@ public class GLWatchService extends Service {
     Notification n = foregroundNotification();
     if (Build.VERSION.SDK_INT >= 34) startForeground(FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
     else startForeground(FG_ID, n);
+    holdWake();
     reload();
     h.removeCallbacks(loop);
     h.postDelayed(loop, 60000);
     h.removeCallbacks(beat);
     h.postDelayed(beat, 10000);
+    if (!token.isEmpty()) scheduleWd(this, WD_MS);
     return START_STICKY;
+  }
+
+  // مسح التطبيق من قائمة التطبيقات الأخيرة: بعض الهواتف تُنهي العملية فيعيد المنبّه الخدمة بعد لحظة
+  @Override public void onTaskRemoved(Intent rootIntent) {
+    ev(this, "مُسح التطبيق من قائمة التطبيقات الأخيرة");
+    if (!token.isEmpty()) scheduleWd(this, 1500);
+    super.onTaskRemoved(rootIntent);
   }
 
   @Override public void onDestroy() {
     alive = false;
     running = false;
     live = false;
+    if (inst == this) inst = null;
+    if (screenRx != null) { try { unregisterReceiver(screenRx); } catch (Exception e) { /* لا شيء */ } screenRx = null; }
+    dropWake();
     h.removeCallbacksAndMessages(null);
     closeSock();
     io.shutdownNow();
@@ -138,7 +242,7 @@ public class GLWatchService extends Service {
   private void reload() {
     SharedPreferences p = prefs();
     url = p.getString("url", ""); key = p.getString("key", ""); token = p.getString("token", ""); ws = p.getString("ws", "");
-    if (token.isEmpty() || url.isEmpty()) { stopSelf(); return; }
+    if (token.isEmpty() || url.isEmpty()) { cancelWd(this); stopSelf(); return; }
     backoff = 2000;
     closeSock();
     connect();
@@ -312,6 +416,7 @@ public class GLWatchService extends Service {
     } catch (SecurityException e) {
       // انتهت الجلسة: نتوقف ولا نعيد المحاولة
       prefs().edit().clear().apply();
+      cancelWd(this);
       h.post(this::stopSelf);
     } catch (Exception e) {
       status("err:" + String.valueOf(e.getMessage()));
@@ -329,9 +434,9 @@ public class GLWatchService extends Service {
       JSONObject d = items.optJSONObject(i);
       if (d == null) continue;
       long at = d.optLong("at", now);
-      if (now - at < 10 * 60 * 1000L) fresh.add(d); // نتجاهل القديم جدًا (بعد انقطاع طويل)
+      if (now - at < MAX_AGE_MS) fresh.add(d); // نتجاهل القديم جدًا (أكثر من يوم)
     }
-    if (fresh.isEmpty()) { ev(this, "وصلت " + items.length() + " حركة قديمة جدًا (أكثر من 10 دقائق) فتُجوهلت"); return; }
+    if (fresh.isEmpty()) { ev(this, "وصلت " + items.length() + " حركة قديمة جدًا (أكثر من يوم) فتُجوهلت"); return; }
     if (fresh.size() > 3) {
       JSONObject last = fresh.get(fresh.size() - 1);
       String lt = last.has("body") ? last.optString("fromName", "") + ": " + last.optString("body") : last.optString("text");

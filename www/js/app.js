@@ -3,7 +3,7 @@ import { debounce } from './util.js';
 import * as S from './store.js';
 import { applyDigits, closeSheet, sheetOpen, icon, toast, hideToast, banner } from './ui.js';
 import { nav } from './nav.js';
-import { routes, ui, resetViewState, cabinetList, subsList, loginView, chatListHtml } from './views.js';
+import { routes, ui, resetViewState, cabinetList, subsList, loginView, loadingView, chatListHtml } from './views.js';
 import { actions, handleSubmit, holdInfo, holdDone, updateSheet, tableTap } from './forms.js';
 import { mountTable, tableBusy } from './table.js';
 import { silentCheck } from './update.js';
@@ -13,6 +13,7 @@ import { unlockAudio, wireTapSounds, sfx } from './fx.js';
 import { ACT, FORM, ROUTE } from './perms.js';
 import { mountRequest } from './request.js';
 import { startWatch, askPowerOnce, pushCardHtml, hasNative, takeRoute } from './push.js';
+import { initLock } from './lock.js';
 
 const $view = document.getElementById('view');
 const $tabs = document.getElementById('tabbar');
@@ -51,10 +52,10 @@ function render(keepScroll) {
     resetViewState(); lastRoute = key;
   }
   if (liveOff) { liveOff(); liveOff = null; }
-  const gate = SY.gateRequired();
+  const gate = SY.gateRequired(); const wait = !gate && SY.loading();
   const need = ROUTE[r.name];
-  const fn = gate ? loginView : (need && !SY.can(need)) ? routes.home : routes[r.name] || routes.home;
-  if (!gate && r.name === 'log') S.clearUnread();
+  const fn = gate ? loginView : wait ? loadingView : (need && !SY.can(need)) ? routes.home : routes[r.name] || routes.home;
+  if (!gate && !wait && r.name === 'log') S.clearUnread();
   const out = fn({ id: r.id });
   current = out;
   $view.innerHTML = out.html;
@@ -67,6 +68,7 @@ function render(keepScroll) {
   applyPerms();
   fillPush();
   if (out.live === 'team' && !SY.teamList()) SY.loadTeam();
+  if (!gate && !wait && (r.name === 'more' || r.name === 'chat')) SY.loadRoster(); // قائمة الفريق تُحدَّث عند فتح «المزيد» والدردشة
   applyTheme();
 }
 
@@ -80,7 +82,7 @@ function schedule(keep = true, soft = false) {
   rafId = requestAnimationFrame(() => {
     rafId = 0; const k = wantKeep; const sf = wantSoft; wantKeep = true; wantSoft = true;
     const rt = parse();
-    if (!SY.gateRequired() && lastRoute === `${rt.name}/${rt.id || ''}`) {
+    if (!SY.gateRequired() && !SY.loading() && lastRoute === `${rt.name}/${rt.id || ''}`) {
       // الدردشة: نحدّث قائمة الرسائل فقط كي لا تضيع الكتابة. طلب التعديل: لا يُعاد رسمه من المزامنة
       if (rt.name === 'request' && sf) return;
       if (rt.name === 'chat') { const l = document.getElementById('chat-list'); if (l) { const nb = window.innerHeight + window.scrollY >= document.body.scrollHeight - 140; l.innerHTML = chatListHtml(rt.id); applyDigits(l); S.chatMarkRead(rt.id); if (nb) window.scrollTo(0, 1e7); return; } }
@@ -151,6 +153,31 @@ function applyTheme() {
   } catch (e) { /* لا شيء */ }
 }
 
+/* ───────── حالة المزامنة دون اتصال ───────── */
+// عند انقطاع الإنترنت تبقى التغييرات محفوظة على الجهاز وتُرفع تلقائيًا فور عودة الاتصال. هذه الشارة تُطمئن المستخدم فقط.
+const $pill = document.createElement('div'); $pill.id = 'syncpill'; $pill.hidden = true; $pill.setAttribute('role', 'status');
+document.getElementById('app').appendChild($pill);
+const plural = (n) => (n === 1 ? 'تغيير واحد' : n === 2 ? 'تغييران' : n <= 10 ? `${n} تغييرات` : `${n} تغييرًا`);
+let pillWasOff = 0; let pillFlash = 0; let pillRaf = 0;
+function updatePill() {
+  pillRaf = 0;
+  if (!SY.user() || SY.loading() || SY.gateRequired()) { $pill.hidden = true; return; }
+  const st = SY.status();
+  if (st.state === 'err') {
+    const n = S.pendingCount(); pillWasOff = Math.max(pillWasOff, n);
+    clearTimeout(pillFlash);
+    $pill.className = 'off';
+    $pill.textContent = `${/اتصال بالإنترنت/.test(st.err) ? 'لا يوجد اتصال' : 'تعذّر الاتصال بالخادم'}${n ? ` · ${plural(n)} محفوظة وتُرفع تلقائيًا` : ''}`;
+    $pill.hidden = false; applyDigits($pill); return;
+  }
+  if (st.state === 'ok' && pillWasOff && !$pill.hidden) {
+    pillWasOff = 0; $pill.className = 'ok'; $pill.textContent = '✓ تمت مزامنة التغييرات'; applyDigits($pill);
+    clearTimeout(pillFlash); pillFlash = setTimeout(() => { $pill.hidden = true; }, 2600); return;
+  }
+  if (st.state === 'ok') { pillWasOff = 0; if ($pill.className !== 'ok') $pill.hidden = true; }
+}
+const askPill = () => { if (!pillRaf) pillRaf = requestAnimationFrame(updatePill); };
+
 /* ───────── الأحداث ───────── */
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -193,7 +220,7 @@ document.addEventListener('change', (e) => {
 
 window.addEventListener('hashchange', () => { hideToast(); while (closeSheet()); cancelAnimationFrame(rafId); rafId = 0; render(false); });
 nav.rerender = () => schedule(true);
-S.onChange((src) => schedule(true, src === 'remote'));
+S.onChange((src) => { schedule(true, src === 'remote'); if (SY.status().state === 'err') askPill(); });
 
 /* ───────── أندرويد: زر الرجوع ───────── */
 function wireNative() {
@@ -214,14 +241,16 @@ function wireNative() {
 }
 
 (async function boot() {
+  initLock(); // قفل التطبيق أولًا: يغطي الشاشة فورًا قبل تحميل أي بيانات
   await S.load();
   if (!location.hash) history.replaceState(null, '', '#/home');
   wireNative();
   unlockAudio(); wireTapSounds();
   initHold({ info: holdInfo, onDone: holdDone });
   SY.onStatus(() => {
+    askPill();
     if (parse().name === 'handover') return schedule(true, true);
-    if (parse().name === 'team' || SY.gateRequired() || document.querySelector('.welcome, .login')) schedule(true);
+    if (parse().name === 'team' || SY.gateRequired() || SY.loading() || document.querySelector('.welcome, .login')) schedule(true);
   });
   render(false);
   const sp = document.getElementById('splash');
@@ -230,6 +259,12 @@ function wireNative() {
   if (SY.user()) setTimeout(() => startWatch({ ask: true }).then(() => setTimeout(askPowerOnce, 1500)), 1200);
   takeRoute();
   if (hasNative()) setTimeout(async () => { const u = await silentCheck(); if (u) banner({ title: 'تحديث جديد متوفر', body: `الإصدار ${u.build} جاهز. اضغط لتنزيله وتثبيته.`, ic: 'download', onTap: () => updateSheet(u) }); }, 4000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) takeRoute(); });
+  let lastWatch = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    takeRoute();
+    // عند عودة التطبيق نتأكد أن خدمة التنبيهات حيّة (قد تكون الشركة المصنّعة أنهتها)
+    if (SY.user() && Date.now() - lastWatch > 30000) { lastWatch = Date.now(); startWatch({ ask: false }); }
+  });
   window.__gl = { S, ui, nav, SY }; // للاختبار والتشخيص
 })();
