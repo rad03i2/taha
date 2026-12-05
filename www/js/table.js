@@ -1,7 +1,7 @@
 // جدول المشتركين: لوحة (canvas) تُرسم فيها الصفوف الظاهرة فقط، فتبقى سلسة مع آلاف المشتركين.
 // تكبير وتصغير بالقرص، سحب بالإصبع مع عطالة، نقرتان للتكبير. الرأس وأعمدة (ت، الاسم، الأمبيرات) مثبّتة.
 import * as S from './store.js';
-import { ymNow, ymParse, fmtNum } from './util.js';
+import { ymNow, ymParse, fmtNum, normDigits } from './util.js';
 
 const HDR = 46; const ROW = 42; const GRP = 32;
 const C_NO = 34; const C_NAME = 146; const C_AMP = 42; const FW = C_NO + C_NAME + C_AMP;
@@ -15,36 +15,42 @@ export const tableBusy = () => T.busy;
 
 const genShort = (g) => { const n = (g && g.name) || ''; if (/قديم/.test(n)) return 'ق'; if (/جديد/.test(n)) return 'ج'; return [...n.replace(/^ال/, '').replace(/^مولدة\s*/, '')][0] || ''; };
 
-function buildRows() {
+// q: نص البحث (اسم المشترك أو رقم الجوزة)؛ الفارغ = الكل. المجموعات التي لا نتيجة فيها تختفي.
+function buildRows(q = '') {
   const rows = []; const multi = S.generators().length > 1;
+  const qs = normDigits(String(q || '').trim()); const isNo = /^\d+$/.test(qs);
+  const pass = (sub, cn) => !qs || sub.name.includes(String(q).trim()) || (isNo && String(cn.no) === qs);
   for (const g of S.generators()) for (const p of S.phasesOf(g.id)) for (const c of S.cabinetsOf(p.id)) {
-    const conns = S.connsOf(c.id).filter((cn) => S.subsOfConn(cn.id).length);
+    const conns = S.connsOf(c.id).filter((cn) => S.subsOfConn(cn.id).some((sub) => pass(sub, cn)));
     if (!conns.length) continue;
     rows.push({ t: 'g', text: `${multi ? `مولدة ${genShort(g)} › ` : ''}${p.name} › ${c.loose ? 'بدون كابينة' : c.name}` });
-    for (const cn of conns) for (const sub of S.subsOfConn(cn.id)) rows.push({ t: 's', sub, no: cn.no });
+    for (const cn of conns) for (const sub of S.subsOfConn(cn.id)) if (pass(sub, cn)) rows.push({ t: 's', sub, no: cn.no });
   }
   const ys = new Array(rows.length + 1); let y = 0;
   rows.forEach((r, i) => { ys[i] = y; y += r.t === 'g' ? GRP : ROW; }); ys[rows.length] = y;
   return { rows, ys, total: y };
 }
 
-export function mountTable(wrap, { year, onTap }) {
+export function mountTable(wrap, { year, onTap, query }) {
   if (cur && cur.cleanup) cur.cleanup();
   const canvas = wrap.querySelector('canvas'); const ctx = canvas.getContext('2d');
   const cs = getComputedStyle(document.documentElement);
   const col = (n) => cs.getPropertyValue(n).trim() || '#888';
   const COL = { bg: col('--surface'), bg2: col('--surface2'), line: col('--line'), ink: col('--ink'), ink2: col('--ink2'), ink3: col('--ink3'), pri: col('--primary'), green: '#138A4B', red: '#D12B2B', yellow: '#F2B01E', blue: '#2563EB', nav: col('--nav2'), amber: col('--amber') };
-  let W = 0; let H = 0; let data = buildRows(); let raf = 0; let dirty = true;
+  let W = 0; let H = 0; let data = buildRows(query ? query() : ''); let raf = 0; let dirty = true;
 
+  // الهاتف: نحو 6 أشهر ظاهرة والباقي بالسحب. التابلت: السنة كاملة (12 شهرًا) بحجم أكبر
+  const fitScale = () => (W >= 700 ? Math.min(1.7, Math.max(0.9, W / (FW + MW))) : Math.min(1.15, Math.max(0.55, W / (FW + 6.5 * CW))));
   const size = () => {
     const top = wrap.getBoundingClientRect().top; const tb = document.getElementById('tabbar');
-    const h = Math.max(260, window.innerHeight - top - (tb && !tb.hidden ? tb.offsetHeight + 18 : 12));
+    const bottomBar = tb && !tb.hidden && tb.offsetHeight < 200; // على التابلت الأفقي يصير الشريط عمودًا جانبيًا فلا يأخذ من الارتفاع
+    const h = Math.max(260, window.innerHeight - top - (bottomBar ? tb.offsetHeight + 18 : 16));
     wrap.style.height = `${h}px`;
     const dpr = window.devicePixelRatio || 1; W = wrap.clientWidth; H = h;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     canvas.style.width = `${W}px`; canvas.style.height = `${H}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (!T.s) T.s = Math.min(1.15, Math.max(0.55, W / (FW + 6.5 * CW)));
+    if (!T.s) T.s = fitScale();
     clamp(); dirty = true;
   };
   const clamp = () => {
@@ -70,7 +76,7 @@ export function mountTable(wrap, { year, onTap }) {
     const s = T.s; const nowYM = ymNow();
     ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
     ctx.direction = 'rtl'; ctx.textBaseline = 'middle';
-    if (!data.rows.length) { ctx.fillStyle = COL.ink2; ctx.font = FONT(600, 16); ctx.textAlign = 'center'; ctx.fillText('لا يوجد مشتركون بعد', W / 2, H / 2); return; }
+    if (!data.rows.length) { ctx.fillStyle = COL.ink2; ctx.font = FONT(600, 16); ctx.textAlign = 'center'; ctx.fillText(query && String(query()).trim() ? 'لا نتائج للبحث' : 'لا يوجد مشتركون بعد', W / 2, H / 2); return; }
     const bodyTop = HDR * s; const mAvail = W - FW * s;
     const first = rowAt(Math.max(0, T.panY / s)); const lastWy = (T.panY + H - bodyTop) / s;
     for (let i = first; i < data.rows.length && data.ys[i] <= lastWy; i++) {
@@ -191,7 +197,8 @@ export function mountTable(wrap, { year, onTap }) {
   cur = {
     cleanup() { window.removeEventListener('resize', onResize); cancelAnimationFrame(raf); stopFling(); T.busy = false; },
     zoom(f) { zoomAt(W / 2, H / 2, T.s * f); request(); },
-    fit() { T.s = Math.min(1.15, Math.max(0.55, W / (FW + 6.5 * CW))); T.panX = 0; T.panY = 0; clamp(); request(); },
+    fit() { T.s = fitScale(); T.panX = 0; T.panY = 0; clamp(); request(); },
+    refresh() { data = buildRows(query ? query() : ''); T.panY = 0; clamp(); request(); },
     fitAll() { T.s = Math.max(0.35, W / (FW + MW)); T.panX = 0; clamp(); request(); },
   };
   size(); draw();
@@ -199,3 +206,4 @@ export function mountTable(wrap, { year, onTap }) {
 export const zoomBy = (f) => cur && cur.zoom(f);
 export const fitView = () => cur && cur.fit();
 export const fitAll = () => cur && cur.fitAll();
+export const tableRefresh = () => cur && cur.refresh();

@@ -174,17 +174,17 @@ class Doc {
 /* ───── أجزاء مشتركة ───── */
 const who = () => S.settings().user || '';
 const shortId = (id) => String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '——';
-// اسم المولدة كاملًا وواضحًا في الوصل: «مولدة قديمة» أو «مولدة جديدة» (بلا اختصار بحرف)
+// الموقع في الوصل رموز فقط: «م ق . ف1 . كا شهاب» = مولدة قديمة · فيز 1 · كابينة شهاب (م + أول حرف من قديمة/جديدة، ف + رقم الفيز، كا = كابينة + اسمها الحقيقي)
 const genLabel = (gen) => {
   const n = String((gen && gen.name) || '').trim();
-  if (/قديم/.test(n)) return 'مولدة قديمة';
-  if (/جديد/.test(n)) return 'مولدة جديدة';
-  const t = n.replace(/^ال/, '').replace(/^مولدة\s*/, '').trim();
-  return t ? `مولدة ${t}` : 'مولدة';
+  if (/قديم/.test(n)) return 'م ق';
+  if (/جديد/.test(n)) return 'م ج';
+  const t = n.replace(/^ال/, '').replace(/^مولدة\s*/, '').replace(/^ال/, '').trim();
+  return t ? `م ${[...t][0]}` : 'م';
 };
-const phaseShort = (ph) => { const m = String((ph && ph.name) || '').match(/\d+/); return m ? `فيز ${m[0]}` : (ph && ph.name) || ''; };
-// الموقع في الوصل: المولدة + الفيز فقط (لا كابينة ولا رقم جوزة)
-const locShort = (sub) => { const { gen, phase } = S.pathOf(sub); return [genLabel(gen), phaseShort(phase)].filter(Boolean).join(' · '); };
+const phaseShort = (ph) => { const n = String((ph && ph.name) || '').trim(); const m = n.match(/\d+/); return m ? `ف${m[0]}` : n ? `ف ${n.replace(/^فيز\s*/, '')}` : ''; };
+const cabShort = (cab) => { if (!cab || cab.loose) return ''; const n = String(cab.name || '').replace(/^كابينة\s*/, '').trim(); return n ? `كا ${n}` : ''; };
+const locShort = (sub) => { const { gen, phase, cab } = S.pathOf(sub); return [genLabel(gen), phaseShort(phase), cabShort(cab)].filter(Boolean).join(' . '); };
 const monthNum = (ym) => { const { y, m } = ymParse(ym); return `${y} / شهر ${m}`; };
 const periodOf = (ym) => { const { y, m } = ymParse(ym); const last = new Date(y, m, 0).getDate(); return `من 1/${m}/${y} إلى ${last}/${m}/${y}`; };
 const dmy = (ts) => { const d = new Date(ts); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
@@ -235,6 +235,7 @@ function multiMonths(d, sub, rc, items) {
     x.save(); x.lineWidth = 1; x.setLineDash([2, 4]); x.beginPath(); x.moveTo(M, d.y); x.lineTo(W - M, d.y); x.stroke(); x.restore(); d.y += 4;
   }
   d.solid(2, 4);
+  if (rc.credit) d.row('خُصم من «له علينا»', money(rc.credit), { size: 20, vw: 800 });
   d.amount('المبلغ الكلي المستلم', Math.abs(rc.amount));
   if (remSum > 0) d.row('المتبقي على هذه الأشهر', money(remSum), { size: 20, vw: 800 });
 }
@@ -264,7 +265,7 @@ export function payReceiptDoc(rc, { color = false } = {}) {
     d.row(cancel ? 'المبلغ الملغى' : 'المبلغ المستقطع', money(Math.abs(it.amount)), { size: 20, vw: 800 });
     d.row('المتبقي', money(rem), { size: 20, vw: 800 });
   }
-  if (!multi) { d.solid(2, 4); d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount)); }
+  if (!multi) { d.solid(2, 4); if (rc.credit) d.row(cancel ? 'أُعيد إلى «له علينا»' : 'خُصم من «له علينا»', money(rc.credit), { size: 20, vw: 800 }); d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount)); }
   const y = ymParse(firstYm).y;
   d.dash().head(`أشهر سنة ${y}`).year(sub, y);
   footer(d, 'يُحتفظ بهذا الوصل لإثبات الدفع');
@@ -280,7 +281,7 @@ export function statementDoc(sub, { color = false } = {}) {
   d.dash();
   subBlock(d, sub, cur);
   const start = sub.startYM || cur; const { y: sy, m: sm } = ymParse(start);
-  d.row('بداية الاشتراك', `1/${sm}/${sy}`, { size: 20, vw: 700 });
+  d.row('بداية الاشتراك', `${sub.startDay || 1}/${sm}/${sy}`, { size: 20, vw: 700 });
   d.row('الاشتراك الشهري', money(S.dueOf(sub)), { size: 20, vw: 800 });
   const t = S.debtOf(sub);
   d.gap(2);

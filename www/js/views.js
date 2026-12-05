@@ -20,9 +20,9 @@ const stampLines = (ts) => {
 
 export const ui = {
   ym: ymNow(), phase: {}, q: '', filter: 'all', gfilter: 'all', year: new Date().getFullYear(),
-  notesTab: 'open', limit: 60, pyear: new Date().getFullYear(), tyear: new Date().getFullYear(), tblEdit: false,
+  notesTab: 'open', limit: 60, pyear: new Date().getFullYear(), tyear: new Date().getFullYear(), tblEdit: false, tq: '', tsearch: false,
 };
-export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.limit = 60; ui.tblEdit = false; ui.hvPw = ''; };
+export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.limit = 60; ui.tblEdit = false; ui.tq = ''; ui.tsearch = false; ui.hvPw = ''; };
 
 const HUES = [212, 160, 28, 280, 340, 190, 100, 250];
 export const avatar = (name) => {
@@ -35,9 +35,12 @@ export const NOTE_TYPES = {
   broken: { t: 'واير مقطوع', ic: 'cut', c: 'bad' },
   float: { t: 'جوزة طافية', ic: 'alert', c: 'warn' },
   faulty: { t: 'جوزة عاطلة', ic: 'alert', c: 'bad' },
-  visit: { t: 'متابعة / زيارة', ic: 'user', c: 'info' },
+  opened: { t: 'جوزة مفتوحة', ic: 'bolt', c: 'warn' },
+  visit: { t: 'متابعة / زيارة', ic: 'user', c: 'info' }, // قديم: يبقى للعرض فقط، لا يُعرض عند الإضافة
   other: { t: 'ملاحظة', ic: 'note', c: 'info' },
 };
+// الأنواع المتاحة عند إضافة ملاحظة جديدة فقط
+export const NOTE_ADD = ['broken', 'float', 'faulty', 'opened', 'other'];
 export const CONN_STATES = { ok: 'سليمة', float: 'طافية', faulty: 'عاطلة', broken: 'مقطوع' };
 
 const appbar = ({ title, sub = '', back = true, actions = '', extra = '' }) => `
@@ -280,13 +283,13 @@ export function subscriber({ id }) {
     ${s.phone ? `<a class="call" href="tel:${esc(s.phone)}" aria-label="اتصال">${icon('phone')}</a>` : ''}
   </div>`;
   const html = appbar({ title: s.name, sub: S.pathText(s), actions: abBtn('edit-sub', 'edit', 'تعديل', `data-id="${id}"`) + abBtn('sub-menu', 'more', 'خيارات', `data-id="${id}"`), extra }) + `
-  <main class="body">
+  <main class="body cols">
     ${d.noPrice.length ? `<div class="banner warn">${icon('alert')}<span>${d.noPrice.length} ${d.noPrice.length > 2 ? 'أشهر' : 'شهر'} غير مسددة بلا تسعيرة محددة (لا تُحسب ولا تُسدَّد): ${d.noPrice.slice(0, 6).map((m) => ymParse(m).m).join('، ')}${d.noPrice.length > 6 ? '…' : ''}. ${SY.isManager() ? 'حدّدها من «المزيد ← التسعيرات».' : 'راجع المدير.'}</span></div>` : ''}
     ${s.active === false ? `<div class="banner info">${icon('info')}<span>هذا المشترك موقوف، ولا تُحسب عليه أشهر.</span></div>` : ''}
     <div class="card sum">
+      ${d.credit ? `<div class="cr grow2"><small>يطلبنا (له علينا)</small><b>${money(d.credit)}</b></div>` : ''}
       <div><small>الاشتراك الشهري</small><b>${due ? money(due) : '—'}</b></div>
       <div class="${d.total ? 'bad' : 'ok'}"><small>إجمالي المتبقي</small><b>${money(d.total)}</b></div>
-      ${d.credit ? `<div class="sum-sub grow2" style="color:var(--ok)">للمشترك علينا ${money(d.credit)} (طلب مسجّل)</div>` : ''}
       ${d.total ? `<div class="sum-sub grow2">${d.months.length ? `${d.months.length} أشهر غير مسددة = ${money(d.monthsAmount)}` : ''}${d.months.length && d.manual ? ' · ' : ''}${d.manual ? `دين مسجّل ${money(d.manual)}` : ''}</div>` : ''}
       <div class="btn-row grow2" style="margin-top:4px"><button class="btn primary lg" data-act="pay" data-id="${id}" ${s.active === false || s.ampMode ? 'disabled' : ''}>${icon('check')}تسجيل دفعة</button><button class="btn soft lg" data-act="print-sub" data-id="${id}" data-silent="1">${icon('printer')}طباعة الوصل</button></div>
     </div>
@@ -298,7 +301,7 @@ export function subscriber({ id }) {
     </div>
     ${partners.length ? `<div class="card"><h3 class="card-h">شركاء على نفس الجوزة</h3>${partners.map((p) => subRow(p)).join('')}</div>` : ''}
     <div class="card">
-      <div class="card-hr"><h3 class="card-h">الديون والطلبات</h3><b class="${d.manual ? 'bad' : d.credit ? 'ok' : 'ok'}">${d.credit ? 'له علينا ' + money(d.credit) : money(d.manual)}</b></div>
+      <div class="card-hr"><h3 class="card-h">الديون والطلبات</h3><b class="${d.manual ? 'bad' : d.credit ? 'blue' : 'ok'}">${d.credit ? 'له علينا ' + money(d.credit) : money(d.manual)}</b></div>
       ${debts.length ? debts.slice(0, 6).map((x) => `<div class="li"><span class="dot ${DEBT_TONE[x.kind] || 'ok'}"></span><div class="grow"><b>${DEBT_LABEL[x.kind] || 'دين'} ${money(x.amount)}</b><small>${esc(x.note || '')} ${timeAgo(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</small></div><button class="mini sq" data-act="print-debt" data-id="${x.id}" aria-label="طباعة وصل">${icon('printer')}</button><button class="mini sq" data-act="debt-edit" data-id="${x.id}" aria-label="تصحيح">${icon('edit')}</button><button class="mini sq" data-act="debt-del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button></div>`).join('') : '<p class="muted sm">لا توجد ديون أو طلبات مسجّلة.</p>'}
       <div class="btn-row"><button class="btn soft grow" data-act="add-debt" data-id="${id}">${icon('plus')}تسجيل دين</button>${d.manual ? `<button class="btn soft grow" data-act="pay-debt" data-id="${id}">${icon('check')}تسديد دين</button>` : ''}</div>
       <div class="btn-row"><button class="btn soft grow" data-act="add-credit" data-id="${id}">${icon('plus')}طلب المشترك (له علينا)</button>${d.credit ? `<button class="btn soft grow" data-act="pay-credit" data-id="${id}">${icon('check')}سدّدنا له</button>` : ''}</div>
@@ -414,7 +417,8 @@ export function notes() {
 /* ───────── جدول المشتركين ───────── */
 export function tableView() {
   const year = ui.tyear; const canEdit = SY.can('subs') || SY.can('pay'); const edit = canEdit && ui.tblEdit;
-  const html = appbar({ title: 'جدول المشتركين', sub: `${S.allSubs().length} مشترك · سنة ${year}` }) + `
+  const html = appbar({ title: 'جدول المشتركين', sub: `${S.allSubs().length} مشترك · سنة ${year}`, actions: abBtn('tbl-search', 'search', 'بحث', ui.tsearch || ui.tq ? 'aria-pressed="true"' : '') + abBtn('add-sub', 'plus', 'مشترك جديد') }) + `
+  ${ui.tsearch || ui.tq ? `<div class="toolbar tbl-search"><label class="search">${icon('search')}<input id="tq" type="search" placeholder="ابحث بالاسم أو رقم الجوزة" value="${esc(ui.tq)}" autocomplete="off"></label></div>` : ''}
   <div class="tbl-bar">
     <div class="tbl-row">
       <div class="yr tbl-yr"><button data-act="tbl-year" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${year}</b><button data-act="tbl-year" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
@@ -601,7 +605,7 @@ export function more() {
   const gens = S.generators();
   const team = SY.user() ? teamProfiles() : [];
   const html = appbar({ title: 'المزيد', back: false, sub: 'الإعدادات والبيانات' }) + `
-  <main class="body">
+  <main class="body cols">
     ${team.length ? `${secH('الفريق')}<div class="card profs">${team.map((p) => profCard(p, p.id === S.myId())).join('')}</div>` : ''}
     ${SY.isManager() && SY.user() ? `<div class="card list">${setRow('users', 'إدارة المشرفين', 'إنشاء حسابات المشرفين والتحكم بها', 'go', 'data-to="/team"')}</div>` : ''}
     ${secH('الحساب والتسعير')}

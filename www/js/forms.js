@@ -4,7 +4,7 @@ import { esc, fmtNum, ymNow, ymLabel, ymAdd, ymParse, ymOf, ymRange, MONTHS, nor
 import * as S from './store.js';
 import { applyDigits, refreshWords, icon, money, openSheet, closeSheet, closeAllSheets, confirmBox, mathBox, toast, hideToast, empty } from './ui.js';
 import { nav } from './nav.js';
-import { dt, ui, subRow, NOTE_TYPES, CONN_STATES, avatar, chatListHtml } from './views.js';
+import { dt, ui, subRow, NOTE_TYPES, NOTE_ADD, CONN_STATES, avatar, chatListHtml } from './views.js';
 import { sfx, haptic } from './fx.js';
 import { PERMS } from './perms.js';
 import { startWatch, stopWatch, askPowerOnce, power } from './push.js';
@@ -45,11 +45,13 @@ function promptSheet({ title, label, value = '', mode = 'text', hint = '', onSav
 }
 
 /* ───────── المشترك ───────── */
-const monthSel = (ym) => {
+const monthSel = (ym, day) => {
   const { y, m } = ymParse(ym); const cy = new Date().getFullYear();
   const years = []; for (let i = cy - 4; i <= cy + 1; i++) years.push(i);
-  return `<div class="two"><select name="sm">${MONTHS.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>شهر ${i + 1}</option>`).join('')}</select>
-    <select name="sy">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></div>`;
+  const dim = new Date(y, m, 0).getDate(); const d = Math.min(Math.max(1, +day || 1), 31);
+  return `<div class="three"><label><small>اليوم</small><select name="sd">${Array.from({ length: 31 }, (_, i) => i + 1).map((n) => `<option value="${n}" ${n === Math.min(d, dim) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label><small>الشهر</small><select name="sm">${MONTHS.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>شهر ${i + 1}</option>`).join('')}</select></label>
+    <label><small>السنة</small><select name="sy">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></label></div>`;
 };
 
 export function subSheet({ cabinetId, connectionId, subId } = {}) {
@@ -73,7 +75,7 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
     </div>
     <div class="field"><span>نوع الأمبير (اختياري)</span><input name="atype" value="${esc(sub?.ampType || '')}" placeholder="اكتب النوع أو اخترْه" autocomplete="off"><div class="atypes">${S.ampTypes().map((t) => `<button type="button" class="chip due" data-atype="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
     ${showNo ? `<p class="hint good" id="no-hint" hidden></p><label class="field"><span>الهاتف (اختياري)</span><input name="phone" inputmode="tel" autocomplete="off"></label><button type="button" class="link ct-link" data-contact>${icon('phone')}جلب من جهات الاتصال</button>` : ''}
-    <details class="adv"><summary>${icon('calendar')}الحساب يبدأ من</summary>${monthSel(sub?.startYM || ymNow())}<p class="hint">الأشهر قبل هذا التاريخ لا تُحسب ديونًا. للمشترك القديم اختر شهر بدء الدفتر.</p></details>
+    <details class="adv"><summary>${icon('calendar')}الحساب يبدأ من</summary>${monthSel(sub?.startYM || ymNow(), sub ? sub.startDay || 1 : new Date().getDate())}<p class="hint">الأشهر قبل هذا التاريخ لا تُحسب ديونًا. للمشترك القديم اختر شهر بدء الدفتر.</p></details>
     ${!sub && S.generators().some((g) => S.priceFor(ymNow(), g.id) > 0) ? `<label class="permrow" style="border-top:0"><input type="checkbox" name="prepay" checked><span class="sw"></span><div class="grow"><b>الشهر الأول مدفوع مقدّمًا</b><small>يُسجَّل الآن استلام شهر ${esc(ymLabel(ymNow()))}، ثم يبدأ التسديد في الأول من كل شهر</small></div></label>` : ''}
     <button class="btn primary block lg" type="submit">${sub ? 'حفظ التعديلات' : 'إضافة'}</button>
   </form>`, {
@@ -126,11 +128,12 @@ forms.sub = (fd, form) => {
   if (!name) return toast('اكتب اسم المشترك');
   if (!ampMode && !(amps > 0)) return toast('اكتب عدد الأمبيرات');
   const startYM = ymOf(fd.get('sy'), fd.get('sm'));
+  const { y: sY, m: sM } = ymParse(startYM); const startDay = Math.min(Math.max(1, parseInt(normDigits(fd.get('sd') || '1'), 10) || 1), new Date(sY, sM, 0).getDate());
   const phone = (fd.get('phone') || '').trim();
   const subId = form.dataset.sub; const connId = form.dataset.conn;
   if (subId) {
     const old = S.ix().sub.get(subId); const from = old ? old.amps : amps;
-    S.upd('subscribers', subId, { name, amps, ampMode, phone, startYM, ampType: (fd.get('atype') || '').trim() });
+    S.upd('subscribers', subId, { name, amps, ampMode, phone, startYM, startDay, ampType: (fd.get('atype') || '').trim() });
     if (from !== amps && from > 0 && amps > 0) S.addAmpsNote({ subId, from, to: amps, auto: true }); // تعلية/توطية تُحفظ تلقائيًا في الملاحظات الخاصة
     S.logAct(`تعديل مشترك: ${name}`, subId, 'sub');
     toast('تم الحفظ');
@@ -139,7 +142,7 @@ forms.sub = (fd, form) => {
     const cabinetId = String(raw).startsWith('loose:') ? S.looseCabinet(String(raw).slice(6)).id : raw;
     const no = parseInt(normDigits(fd.get('no') || ''), 10) || undefined;
     const ex = connId ? null : S.connsOf(cabinetId).find((c) => c.no === no);
-    const sub = S.addSubscriber({ name, amps, phone, startYM, cabinetId, connectionId: connId || ex?.id, no, ampType: (fd.get('atype') || '').trim(), ampMode });
+    const sub = S.addSubscriber({ name, amps, phone, startYM, startDay, cabinetId, connectionId: connId || ex?.id, no, ampType: (fd.get('atype') || '').trim(), ampMode });
     // الشهر الأول مدفوع مقدّمًا: نسجّل استلامه الآن (الشهر الحالي فقط)
     let rid;
     if (fd.get('prepay') !== null && startYM === ymNow() && S.dueOf(sub) > 0) { const prev = S.payMonths(sub.id, [startYM]); rid = prev && prev.__receipt; }
@@ -168,12 +171,14 @@ export function paySheet(subId, preYm) {
   };
   const canPrint = canPrintNative();
   const hasBillable = months.some(billable);
+  const credit = S.creditOf(subId); // «له علينا»: يُخصم تلقائيًا من المطلوب
   const w = openSheet(`<form data-form="pay" data-id="${subId}">
     <h3 class="sh-title">تسجيل دفعة</h3>
     <div class="who">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><small>${fmtNum(s.amps)} أمبير${due ? ' · ' + money(due) + ' شهريًا' : ''}</small></div></div>
     ${noPrice.length ? `<div class="banner warn">${icon('alert')}<span>${noPrice.length} ${noPrice.length > 2 ? 'أشهر' : 'شهر'} ليس لها تسعيرة محددة فلا يمكن تسديدها (تظهر معطّلة). ${SY.isManager() ? 'حدّدها من «المزيد ← التسعيرات».' : 'راجع المدير ليحددها.'}</span></div>` : ''}
     ${hasBillable ? `<label class="field"><span>المبلغ المستلم (${CUR})</span><input name="amount" id="pay-amt" data-money inputmode="decimal" autocomplete="off"></label>
-    <p class="hint" style="margin-top:-6px">يُوزَّع المبلغ تلقائيًا على الأشهر بالترتيب. ما لا يكفي شهرًا كاملًا يُسجَّل ناقصًا ويبقى باقيه مطلوبًا.</p>` : ''}
+    <p class="hint" style="margin-top:-6px">يُوزَّع المبلغ تلقائيًا على الأشهر بالترتيب. ما لا يكفي شهرًا كاملًا يُسجَّل ناقصًا ويبقى باقيه مطلوبًا.</p>
+    ${credit > 0 ? `<label class="permrow credit-row" style="border-top:0"><input type="checkbox" name="usecr" checked><span class="sw"></span><div class="grow"><b class="blue">خصم «له علينا» ${money(credit)}</b><small>يُكمل نقص المبلغ المستلم ويُخصم من رصيده</small></div></label>` : ''}` : ''}
     <div class="field"><span>الأشهر المشمولة</span>
       <div class="mchips">${months.map(chip).join('')}</div>
       ${unpaid.filter(billable).length > 1 ? `<button type="button" class="link" data-all>تحديد كل المتأخر (${unpaid.filter(billable).length})</button>` : ''}
@@ -188,24 +193,27 @@ export function paySheet(subId, preYm) {
       const boxes = () => [...form.querySelectorAll('input[name=ym]')];
       const checked = () => boxes().filter((i) => i.checked).map((i) => i.value);
       const need = () => S.totalRemain(subId, checked());
+      const useCr = () => !!(form.elements.usecr && form.elements.usecr.checked);
+      const cashNeed = () => Math.max(0, need() - (useCr() ? credit : 0));
       const show = () => {
         const n = checked().length;
         form.querySelector('button[type=submit]').disabled = !n;
         if (!amt) return;
         const total = need(); const got = parseNum(amt.value);
+        const cu = useCr() ? Math.min(credit, Math.max(0, total - got)) : 0; // ما سيُخصم من «له علينا»
         const L = el.querySelector('#pay-rest-l'); const T = el.querySelector('#pay-total');
-        if (got > 0 && got < total) { L.textContent = 'سيتبقى عليه'; T.textContent = `${fmtNum(total - got)} ${CUR}`; T.className = 'bad'; }
+        if ((got > 0 || cu > 0) && got + cu < total) { L.textContent = 'سيتبقى عليه'; T.textContent = `${fmtNum(total - got - cu)} ${CUR}`; T.className = 'bad'; }
         else if (got > total) { L.textContent = 'المبلغ أكبر من كل الأشهر المتاحة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = 'bad'; }
-        else { L.textContent = 'المطلوب للأشهر المحددة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = ''; }
+        else { L.textContent = cu > 0 ? `المطلوب (منه ${fmtNum(cu)} من «له علينا»)` : 'المطلوب للأشهر المحددة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = ''; }
       };
       // توزيع المبلغ: نحدّد الأشهر بالترتيب (المتأخر أولًا ثم المقدّم) حتى يُستنفد المبلغ
       const autoFill = (amount) => {
-        let left = amount; const sel = new Set();
+        let left = amount + (useCr() ? credit : 0); const sel = new Set();
         for (const m of months) { if (left <= 0) break; const r = S.remainOf(s, m); if (!billable(m) || r <= 0) continue; sel.add(m); left -= r; }
         boxes().forEach((b) => { b.checked = sel.has(b.value); });
       };
-      const reset = () => { if (amt) { amt.value = need() || ''; refreshWords(amt); } show(); };
-      form.addEventListener('change', (e) => { if (e.target.name === 'ym') reset(); });
+      const reset = () => { if (amt) { amt.value = cashNeed() || ''; refreshWords(amt); } show(); };
+      form.addEventListener('change', (e) => { if (e.target.name === 'ym' || e.target.name === 'usecr') reset(); });
       if (amt) amt.addEventListener('input', () => { const v = parseNum(amt.value); if (v > 0) autoFill(v); show(); });
       const all = form.querySelector('[data-all]');
       if (all) all.onclick = () => { unpaid.filter(billable).forEach((m) => { form.querySelector(`input[value="${m}"]`).checked = true; }); reset(); };
@@ -222,14 +230,18 @@ forms.pay = (fd, form) => {
   const wantPrint = fd.get('doprint') !== null;
   const total = S.totalRemain(id, yms);
   const amount = parseNum(fd.get('amount'));
-  if (!(amount > 0)) return toast('اكتب المبلغ المستلم');
+  const useCr = fd.get('usecr') !== null;
+  if (!(amount > 0) && !(useCr && S.creditOf(id) >= total && total > 0)) return toast('اكتب المبلغ المستلم');
   if (amount > total) return toast(`المبلغ أكبر من المطلوب لكل الأشهر المتاحة (${fmtNum(total)})`);
-  const r = S.payAmount(id, yms, amount);
+  const r = S.payAmount(id, yms, amount, useCr);
   if (!r) return toast(noPriceMsg(yms[0]));
   closeSheet();
-  toast(r.short ? `استلمت ${fmtNum(r.total)} — يتبقى ${fmtNum(r.short)}` : `تم استلام ${fmtNum(r.total)} — ${sub.name}`, { undo: () => S.restoreRecords(r.prev), extra: printExtra(r.receipt.id), snd: 'pay' });
+  const cn = r.credit ? ` + له علينا ${fmtNum(r.credit)}` : '';
+  toast(r.short ? `استلمت ${fmtNum(r.total)}${cn} — يتبقى ${fmtNum(r.short)}` : `تم استلام ${fmtNum(r.total)}${cn} — ${sub.name}`, { undo: () => S.restoreRecords(r.prev), extra: printExtra(r.receipt.id), snd: 'pay' });
   if (wantPrint) autoPrintReceipt(r.receipt.id, true); // وصل واحد لكل الأشهر
 };
+// نص إضافي للتوست عند خصم «له علينا» أثناء التسديد
+const crNote = (prev) => { const i = S.payInfo(prev); return i.credit ? ` (استُلم ${fmtNum(i.cash)} + له علينا ${fmtNum(i.credit)})` : ''; };
 function quickPay(subId) {
   const s = S.ix().sub.get(subId);
   const d = S.debtOf(s);
@@ -237,7 +249,7 @@ function quickPay(subId) {
   if (d.months.length === 1 && S.monthState(s, d.months[0]) === 'unpaid') {
     const prev = S.payMonths(subId, d.months);
     if (!prev) return toast(noPriceMsg(d.months[0]));
-    toast(`تم تسديد ${ymLabel(d.months[0])} — ${s.name}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt, autoWillPrint()), snd: 'pay' });
+    toast(`تم تسديد ${ymLabel(d.months[0])} — ${s.name}${crNote(prev)}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt, autoWillPrint()), snd: 'pay' });
     autoPrintReceipt(prev.__receipt);
   } else paySheet(subId);
 }
@@ -290,7 +302,7 @@ export function noteSheet({ subId, connId } = {}) {
   const s = subId ? S.ix().sub.get(subId) : null;
   const w = openSheet(`<form data-form="note" data-sub="${subId || ''}" data-conn="${connId || ''}">
     <h3 class="sh-title">ملاحظة جديدة</h3>
-    <div class="field"><span>النوع</span><div class="tchips">${Object.entries(NOTE_TYPES).map(([k, t], i) => `<label class="tchip"><input type="radio" name="type" value="${k}" ${i === 0 ? 'checked' : ''}><span>${icon(t.ic)}${esc(t.t)}</span></label>`).join('')}</div></div>
+    <div class="field"><span>النوع</span><div class="tchips">${NOTE_ADD.map((k, i) => [k, NOTE_TYPES[k]]).map(([k, t], i) => `<label class="tchip"><input type="radio" name="type" value="${k}" ${i === 0 ? 'checked' : ''}><span>${icon(t.ic)}${esc(t.t)}</span></label>`).join('')}</div></div>
     <label class="field"><span>التفاصيل</span><textarea name="text" rows="3" placeholder="اكتب الملاحظة…" autofocus></textarea></label>
     <div class="field"><span>مرتبطة بـ</span>
       <button type="button" class="pick" data-pick>${icon('link')}<b id="pick-t">${s ? esc(s.name) : 'بدون ربط (اضغط لاختيار مشترك)'}</b></button>
@@ -431,7 +443,7 @@ export function holdDone({ id, ym, cancel }) {
   } else {
     const prev = S.payMonths(id, [ym]);
     if (!prev) return toast(noPriceMsg(ym));
-    toast(`تم تسديد ${ymLabel(ym)} — ${s.name}`, { undo: () => S.restoreRecords(prev), quiet: true, extra: printExtra(prev.__receipt, autoWillPrint()) });
+    toast(`تم تسديد ${ymLabel(ym)} — ${s.name}${crNote(prev)}`, { undo: () => S.restoreRecords(prev), quiet: true, extra: printExtra(prev.__receipt, autoWillPrint()) });
     autoPrintReceipt(prev.__receipt); // يُطبع الوصل فورًا إن كانت الطابعة محددة
   }
 }
@@ -528,6 +540,7 @@ function logSheet(id) {
   if (rc) {
     (rc.items || []).forEach((it) => rows.push(kv(esc(ymLabel(it.ym)), money(Math.abs(it.amount)))));
     rows.push(kv(rc.kind === 'cancel' ? 'المبلغ الملغى' : 'المبلغ المستلم', money(Math.abs(rc.amount))));
+    if (rc.credit) rows.push(kv(rc.kind === 'cancel' ? 'أُعيد إلى «له علينا»' : 'خُصم من «له علينا»', money(rc.credit)));
     if (rc.voided) rows.push(kv('الحالة', 'وصل ملغى'));
   }
   if (debt) { rows.push(kv('النوع', { debt: 'دين', payment: 'تسديد دين', credit: 'طلب المشترك (له علينا)', refund: 'سدّدنا للمشترك' }[debt.kind] || 'قيد')); rows.push(kv('المبلغ', money(debt.amount))); if (debt.note) rows.push(kv('السبب', esc(debt.note))); }
@@ -747,7 +760,8 @@ export const actions = {
   'tbl-zoom': (el) => zoomBy(+el.dataset.f),
   'tbl-fit': () => fitView(),
   'tbl-edit': () => { ui.tblEdit = !ui.tblEdit; nav.rerender(); },
-  'tbl-pay': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.payMonths(s.id, [el.dataset.ym]); if (!prev) return toast(noPriceMsg(el.dataset.ym)); toast(`تم تسديد ${ymLabel(el.dataset.ym)} — ${s.name}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt, autoWillPrint()), snd: 'pay' }); autoPrintReceipt(prev.__receipt); },
+  'tbl-search': () => { ui.tsearch = !(ui.tsearch || ui.tq); if (!ui.tsearch) ui.tq = ''; nav.rerender(); if (ui.tsearch) setTimeout(() => { const i = document.getElementById('tq'); if (i) i.focus(); }, 60); },
+  'tbl-pay': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.payMonths(s.id, [el.dataset.ym]); if (!prev) return toast(noPriceMsg(el.dataset.ym)); toast(`تم تسديد ${ymLabel(el.dataset.ym)} — ${s.name}${crNote(prev)}`, { undo: () => S.restoreRecords(prev), extra: printExtra(prev.__receipt, autoWillPrint()), snd: 'pay' }); autoPrintReceipt(prev.__receipt); },
   'tbl-partial': (el) => paySheet(el.dataset.id, el.dataset.ym),
   'tbl-cancel': (el) => { const s = S.ix().sub.get(el.dataset.id); const prev = S.unpayMonth(s.id, el.dataset.ym); if (prev) toast(`أُلغي تسديد ${ymLabel(el.dataset.ym)}`, { undo: () => S.restoreRecords(prev), snd: 'cancel' }); },
   'print-sub': (el) => printMenu(el.dataset.id),

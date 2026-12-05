@@ -5,7 +5,7 @@ import { applyDigits, closeSheet, sheetOpen, icon, toast, hideToast, banner } fr
 import { nav } from './nav.js';
 import { routes, ui, resetViewState, cabinetList, subsList, loginView, loadingView, chatListHtml } from './views.js';
 import { actions, handleSubmit, holdInfo, holdDone, updateSheet, tableTap } from './forms.js';
-import { mountTable, tableBusy } from './table.js';
+import { mountTable, tableBusy, tableRefresh } from './table.js';
 import { silentCheck } from './update.js';
 import * as SY from './sync.js';
 import { initHold, hold } from './hold.js';
@@ -31,6 +31,7 @@ let current = null;
 const scrolls = new Map(); const trail = [];
 function renderTabs(active, hidden) {
   $tabs.hidden = hidden;
+  document.documentElement.classList.toggle('no-tabs', !!hidden); // على التابلت الأفقي يتحوّل الشريط إلى عمود جانبي، فيحتاج المحتوى لمعرفة إخفائه
   $tabs.innerHTML = TABS.map(([k, t, ic, to]) => {
     const nb = k === 'notes' ? S.ix().notesOpen : k === 'more' ? S.unread() + S.chatUnread() : 0;
     const badge = nb ? `<i class="badge">${nb}</i>` : '';
@@ -122,7 +123,12 @@ function mountLive(kind) {
   if (!kind) return;
   if (kind === 'chat') { S.chatMarkRead(parse().id); window.scrollTo(0, 1e7); return; }
   if (kind === 'request') { liveOff = mountRequest(document.getElementById('req-main')); return; }
-  if (kind === 'table') { mountTable(document.getElementById('tbl'), { year: ui.tyear, onTap: tableTap }); return; }
+  if (kind === 'table') {
+    mountTable(document.getElementById('tbl'), { year: ui.tyear, onTap: tableTap, query: () => ui.tq });
+    const tq = document.getElementById('tq');
+    if (tq) tq.addEventListener('input', debounce(() => { ui.tq = tq.value; tableRefresh(); }, 80));
+    return;
+  }
   const q = document.getElementById('q');
   const list = document.getElementById('list');
   if (kind === 'import') {
