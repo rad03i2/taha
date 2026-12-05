@@ -708,3 +708,23 @@ html.locked body, html.cover body { background: #0A2342; }
   .tab { padding: 4px 0; gap: 2px; }
   .tab-ic { height: 32px; }
 }
+
+/* ألوان المشتركين في القوائم: نفس ألوان مربعات الأشهر (أخضر مسدد · أحمر شهر · أصفر أكثر من شهر · أزرق ناقص) */
+.srow.tn-green .av { background: var(--c-green); color: #fff; }
+.srow.tn-red .av { background: var(--c-red); color: #fff; }
+.srow.tn-yellow .av { background: var(--c-yellow); color: #3A2A00; }
+.srow.tn-blue .av { background: var(--c-blue); color: #fff; }
+.srow.tn-green .chip { background: color-mix(in srgb, var(--c-green) 14%, var(--surface)); color: var(--c-green); }
+.srow.tn-red .chip { background: color-mix(in srgb, var(--c-red) 14%, var(--surface)); color: var(--c-red); }
+.srow.tn-yellow .chip { background: color-mix(in srgb, var(--c-yellow) 24%, var(--surface)); color: #8A5F00; }
+.srow.tn-blue .chip { background: color-mix(in srgb, var(--c-blue) 14%, var(--surface)); color: var(--c-blue); }
+:root[data-theme="dark"] .srow.tn-yellow .chip { color: var(--c-yellow); }
+:root[data-theme="dark"] .srow.tn-green .chip { color: #4CC987; }
+:root[data-theme="dark"] .srow.tn-red .chip { color: #FF7878; }
+:root[data-theme="dark"] .srow.tn-blue .chip { color: #8FB4FF; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .srow.tn-yellow .chip { color: var(--c-yellow); }
+  :root:not([data-theme="light"]) .srow.tn-green .chip { color: #4CC987; }
+  :root:not([data-theme="light"]) .srow.tn-red .chip { color: #FF7878; }
+  :root:not([data-theme="light"]) .srow.tn-blue .chip { color: #8FB4FF; }
+}

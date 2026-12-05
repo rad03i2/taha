@@ -197,7 +197,7 @@ function subBlock(d, sub, ym, { noPrice = false } = {}) {
   d.gap(2);
   d.row('الموقع', locShort(sub), { size: 21, vsize: 22 });
   d.row('الأمبيرات', sub.ampMode ? S.ampLabel(sub) : fmtNum(sub.amps), { size: 21, vsize: sub.ampMode ? 21 : 24 });
-  if (!noPrice) { const pr = S.priceFor(ym || ymNow(), gen && gen.id); d.row(ym ? `سعر الأمبير (${monthNum(ym)})` : 'سعر الأمبير', pr > 0 ? money(pr) : 'غير محدد', { size: 20, vw: 800 }); }
+  if (!noPrice) { const pr = S.priceFor(ym || ymNow(), gen && gen.id); d.row('سعر الأمبير', pr > 0 ? money(pr) : 'غير محدد', { size: 20, vw: 800 }); }
   if (sub.phone) d.row('الهاتف', sub.phone, { size: 20 });
   return gen;
 }
@@ -258,7 +258,7 @@ export function payReceiptDoc(rc, { color = false } = {}) {
   else for (const it of items) {
     const r = S.recAny(sub.id, it.ym); const due = r ? r.due || 0 : S.dueOf(sub, it.ym);
     const rem = Math.max(0, due - paidUpTo(sub.id, it.ym, rc.at));
-    d.dash().head(`الشهر: ${monthNum(it.ym)}`);
+    d.dash();
     d.text('مدة الاشتراك', { size: 19, weight: 600, lh: 1.3 });
     d.text(periodOf(it.ym), { size: 21, weight: 800, lh: 1.4 });
     d.row('مبلغ الشهر المستحق', money(due), { size: 20, vw: 800 });
@@ -266,8 +266,6 @@ export function payReceiptDoc(rc, { color = false } = {}) {
     d.row('المتبقي', money(rem), { size: 20, vw: 800 });
   }
   if (!multi) { d.solid(2, 4); if (rc.credit) d.row(cancel ? 'أُعيد إلى «له علينا»' : 'خُصم من «له علينا»', money(rc.credit), { size: 20, vw: 800 }); d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount)); }
-  const y = ymParse(firstYm).y;
-  d.dash().head(`أشهر سنة ${y}`).year(sub, y);
   footer(d, 'يُحتفظ بهذا الوصل لإثبات الدفع');
   return d.done();
 }

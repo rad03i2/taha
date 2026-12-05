@@ -208,10 +208,11 @@ export function subRow(s, quick = false, path = false) {
   const pay = quick && st.k !== 'off' && st.k !== 'free'
     ? (st.k === 'paid' ? `<span class="pay-done" aria-label="مسدد">${icon('check')}</span>` : `<button class="pay-btn" data-act="quick-pay" data-id="${s.id}" aria-label="تسديد">${icon('check')}</button>`)
     : '';
-  return `<div class="srow" data-act="open-sub" data-id="${s.id}">
+  const tone = S.subTone(s);
+  return `<div class="srow ${tone ? 'tn-' + tone : ''}" data-act="open-sub" data-id="${s.id}">
     ${avatar(s.name)}
     <div class="grow"><b>${esc(s.name)}</b><small>${path ? esc(S.pathText(s)) + ' · ' : ''}${esc(S.ampLabel(s))}${s.ampType && !s.ampMode ? ' ' + esc(s.ampType) : ''}${due ? ' · ' + money(due) : ''}</small></div>
-    ${chip(st.k, st.text)}${pay}
+    ${chip(st.k, tone === 'blue' ? 'ناقص' : st.text)}${pay}
   </div>`;
 }
 export function cabinetList(cabId) {
@@ -425,7 +426,7 @@ export function tableView() {
       <div class="tbl-zoom"><button data-act="tbl-zoom" data-f="0.8" aria-label="تصغير">−</button><button data-act="tbl-zoom" data-f="1.25" aria-label="تكبير">+</button><button data-act="tbl-fit" aria-label="ملاءمة">${icon('grid')}</button></div>
       ${canEdit ? `<button class="tbl-edit ${edit ? 'on' : ''}" data-act="tbl-edit">${icon(edit ? 'edit' : 'lock')}<span>${edit ? 'التعديل مفعّل' : 'تعديل الجدول'}</span></button>` : ''}
     </div>
-    <div class="tbl-leg"><span><i class="lg c-green"></i>مسدد</span><span><i class="lg c-red"></i>مستحق شهر</span><span><i class="lg c-yellow"></i>أكثر من شهر</span><span><i class="lg c-blue"></i>ناقص</span>${edit ? '<span class="tbl-hint">اضغط الاسم أو الأمبيرات أو الشهر للتعديل</span>' : '<span class="tbl-hint">اسحب وكبّر بإصبعين</span>'}</div>
+    <div class="tbl-leg"><span><i class="lg c-green"></i>مسدد</span><span><i class="lg c-red"></i>مستحق شهر</span><span><i class="lg c-yellow"></i>أكثر من شهر</span><span><i class="lg c-blue"></i>ناقص</span>${edit ? '<span class="tbl-hint">اضغط للتعديل · مطولًا على الاسم لنقله</span>' : '<span class="tbl-hint">اسحب وكبّر بإصبعين</span>'}</div>
   </div>
   <div class="tbl-wrap" id="tbl"><canvas></canvas></div>`;
   return { tab: 'subs', html, live: 'table' };
@@ -632,7 +633,7 @@ export function more() {
     </div>
     <div id="push-slot"></div>
     ${secH('الطباعة')}
-    <div class="card list">${setRow('printer', 'الطابعة', printerName() ? `المحددة: ${esc(printerName())}` : 'غير محددة · اضغط للاختيار', 'printer-pick')}${setRow('check', 'طباعة تجريبية', 'تأكد من وضوح الطباعة', 'printer-test')}${setRow('printer', 'الطباعة التلقائية', st.autoPrint !== false ? 'مفعّلة: يُطبع الوصل فور التسديد بالضغط المطوّل' : 'متوقفة', 'toggle-autoprint')}</div>
+    <div class="card list">${setRow('printer', 'الطابعة', printerName() ? `المحددة: ${esc(printerName())}` : 'غير محددة · اضغط للاختيار', 'printer-pick')}${setRow('check', 'طباعة تجريبية', 'تأكد من وضوح الطباعة', 'printer-test')}${setRow('printer', 'الطباعة التلقائية', st.autoPrint !== false ? 'مفعّلة: يُطبع الوصل فور أي تسديد' : 'متوقفة', 'toggle-autoprint')}</div>
     ${secH('الأمان')}
     <div class="card list">${setRow('lock', 'قفل التطبيق', esc(lockSummary()), 'lock-open')}</div>
     ${secH('التطبيق')}

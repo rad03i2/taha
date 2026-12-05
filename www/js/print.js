@@ -52,13 +52,17 @@ const friendly = (m) => {
   // نعرض السبب الحقيقي لنعرف العطل بدقة
   return `تعذّر الطباعة. تأكد أن الطابعة مفتوحة وقريبة ومقرونة. (${t.slice(0, 80)})`;
 };
-export async function doPrint(canvas, { silent = false } = {}) {
+export async function doPrint(canvas, { silent = false, retry = 0 } = {}) {
   if (!canPrintNative()) { if (!silent) toast('الطباعة تعمل من تطبيق أندرويد على الهاتف. يمكنك حفظ الوصل كصورة'); return false; }
   let pr = saved();
   if (!pr) { if (!silent) pickPrinter((sel) => { if (sel) doPrint(canvas); }); return false; }
   if (!silent) { hideToast(); toast('جارٍ الطباعة…'); }
   try {
-    await P().print({ address: pr.address, data: toBase64(toEscPos(canvas)) });
+    const data = toBase64(toEscPos(canvas));
+    for (let i = 0; ; i++) {
+      try { await P().print({ address: pr.address, data }); break; }
+      catch (e) { if (i >= retry) throw e; await new Promise((r) => setTimeout(r, 1200)); }
+    }
     if (!silent) toast('تمت الطباعة ✓');
     return true;
   } catch (e) { toast(friendly(e && e.message), silent ? { extra: [{ label: 'إعادة الطباعة', ic: 'printer', fn: () => doPrint(canvas) }] } : {}); return false; }
@@ -100,11 +104,19 @@ export async function printReceipt(id) {
   await loadFonts(); if (!payReceiptDoc(rc)) return toast('تعذّر إنشاء الوصل');
   showPreview((c) => payReceiptDoc(rc, { color: c }), rc.kind === 'cancel' ? 'وصل إلغاء تسديد' : 'وصل استلام', `receipt-${stamp()}.png`);
 }
-// طباعة مباشرة بلا معاينة (بعد التسديد المطوّل) إن كانت الطابعة محددة والطباعة التلقائية مفعّلة
-export async function autoPrintReceipt(id, force = false) {
-  if ((!force && S.settings().autoPrint === false) || !canPrintNative() || !printerSaved()) return;
-  const rc = S.live('receipts').find((r) => r.id === id); if (!rc) return;
-  await loadFonts(); const c = payReceiptDoc(rc, { color: false }); if (c) doPrint(c, { silent: true });
+// طباعة تلقائية بعد أي تسديد (نافذة الدفع، النقر، الضغط المطوّل، الجدول): مسار واحد لا يتغيّر.
+// تعمل متى كانت «الطباعة التلقائية» مفعّلة والطابعة محددة. تُرتَّب الطلبات في طابور كي لا يتزاحم وصلان على اتصال البلوتوث،
+// وتُعاد المحاولة مرة واحدة تلقائيًا إن فشل الاتصال الأول (يحدث عند أول اتصال بعد خمول الطابعة).
+let printChain = Promise.resolve();
+export function autoPrintReceipt(id) {
+  if (S.settings().autoPrint === false || !canPrintNative() || !printerSaved()) return;
+  printChain = printChain.then(async () => {
+    try {
+      const rc = S.live('receipts').find((r) => r.id === id); if (!rc) return;
+      await loadFonts(); const c = payReceiptDoc(rc, { color: false }); if (!c) return;
+      await doPrint(c, { silent: true, retry: 1 });
+    } catch (e) { toast('تعذّرت الطباعة التلقائية', { extra: [{ label: 'إعادة الطباعة', ic: 'printer', fn: () => printReceipt(id) }] }); }
+  });
 }
 export async function printStatement(subId) {
   const sub = S.ix().sub.get(subId); if (!sub) return;

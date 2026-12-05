@@ -295,6 +295,16 @@ export function statusOf(sub) {
   return { k: 'debt', text: n === 2 ? 'متأخر شهران' : `متأخر ${n} ${n > 10 ? 'شهرًا' : n > 2 ? 'أشهر' : 'شهر'}`, n };
 }
 
+// لون المشترك في القوائم (نفس ألوان مربعات الأشهر): أصفر متأخر أكثر من شهر · أحمر عليه شهر · أزرق ناقص · أخضر مسدد؛ بلا لون: موقوف/مجاني/بلا تسعيرة
+export function subTone(sub) {
+  if (sub.active === false || sub.ampMode) return '';
+  const d = debtOf(sub);
+  if (d.unpaidN > 1) return 'yellow';
+  if (d.unpaidN === 1 || (!d.months.length && d.manual > 0)) return 'red';
+  if (d.months.length) return 'blue';
+  return d.noPrice.length ? '' : 'green';
+}
+
 // لون مربع الشهر: أخضر مسدد · أزرق ناقص · أحمر مستحق شهر واحد · أصفر مستحق أكثر من شهر
 export function monthTone(sub, ym) {
   const k = monthState(sub, ym);
@@ -539,6 +549,23 @@ export function removeEntity(kind, id) {
   stamp2(kind, (x) => x.id === id);
   changed();
 }
+// نقل مشترك إلى كابينة/جوزة أخرى (أو خارج الكابينات). إن وُجدت جوزة بنفس الرقم في الكابينة الجديدة صار شريكًا عليها، وإلا تُنشأ جوزة جديدة.
+export function moveSubscriber(subId, cabinetId, no) {
+  const I = ix(); const sub = I.sub.get(subId); const cab = I.cab.get(cabinetId); if (!sub || !cab) return null;
+  const oldConn = I.conn.get(sub.connectionId); const rest = subsOfConn(sub.connectionId).filter((x) => x.id !== subId);
+  const target = no ? connsOf(cabinetId).find((c) => c.no === no) : null;
+  if (target && target.id === sub.connectionId) return target;
+  let conn = target;
+  if (!conn && oldConn && oldConn.cabinetId === cabinetId && !rest.length) { upd('connections', oldConn.id, { no }); conn = oldConn; } // تغيير رقم الجوزة فقط
+  else if (!conn) conn = add('connections', { cabinetId, no: no || nextNo(cab.phaseId), state: 'ok' });
+  if (conn.id !== sub.connectionId) {
+    upd('subscribers', subId, { connectionId: conn.id });
+    if (oldConn && !rest.length) upd('connections', oldConn.id, { deleted: true }); // الجوزة القديمة صارت فارغة
+  }
+  logAct(`نقل مشترك: ${sub.name} إلى ${pathText(ix().sub.get(subId))} (جوزة ${conn.no})`, subId, 'sub');
+  return conn;
+}
+
 export function removeSubscriber(id) {
   const s = ix().sub.get(id);
   if (!s) return;

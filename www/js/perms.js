@@ -21,7 +21,7 @@ export const ACT = {
   export: 'data', 'export-backup': 'data', 'import-file': 'data', 'seed-demo': 'data',
 };
 // النموذج (data-form) ← الصلاحية
-export const FORM = { pay: 'pay', sub: 'subs', gen: 'subs', phases: 'subs', cab: 'subs', conn: 'subs', import: 'subs', debt: 'debts', 'debt-edit': 'debts', note: 'notes', special: 'notes', ledger: 'books', party: 'books' };
+export const FORM = { pay: 'pay', sub: 'subs', gen: 'subs', phases: 'subs', cab: 'subs', conn: 'subs', import: 'subs', debt: 'debts', 'debt-edit': 'debts', note: 'notes', special: 'notes', move: 'subs', ledger: 'books', party: 'books' };
 // المسار ← الصلاحية
 export const ROUTE = { books: 'books', party: 'books', import: 'subs' };
 // نوع السجل المتزامن ← الصلاحية (نفس الجدول في schema.sql)

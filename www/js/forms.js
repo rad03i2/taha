@@ -120,7 +120,44 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
   return w;
 }
 
+// نقل المشترك: الموقع (مولدة › فيز › كابينة أو خارج كابينة) ورقم الجوزة
+export function moveSheet(subId) {
+  const sub = S.ix().sub.get(subId); if (!sub) return;
+  if (!SY.can('subs')) return toast('ليست لديك صلاحية التعديل');
+  const { cab: cur, conn } = S.pathOf(sub);
+  const cabs = allCabinets(); const here = cur && !cur.loose ? cur.id : cur ? `loose:${cur.phaseId}` : '';
+  const w = openSheet(`<form data-form="move" data-id="${subId}">
+    <h3 class="sh-title">تغيير موقع المشترك</h3>
+    <div class="who">${avatar(sub.name)}<div class="grow"><b>${esc(sub.name)}</b><small>الآن: ${esc(S.pathText(sub))}${conn ? ` · جوزة ${conn.no}` : ''}</small></div></div>
+    <label class="field"><span>الموقع</span><select name="cab">${cabs.map(({ g, p, c }) => `<option value="${c.id}" ${c.id === here ? 'selected' : ''}>${esc(shortGen(g.name))} › ${esc(shortPhase(p.name))} › ${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="field"><span>رقم الجوزة</span><input name="no" inputmode="numeric" value="${conn ? conn.no : ''}" autocomplete="off"></label>
+    <p class="hint good" id="mv-hint" hidden></p>
+    <button class="btn primary block lg" type="submit">${icon('check')}نقل</button>
+  </form>`, {
+    onMount: (el) => {
+      const form = el.querySelector('form'); const sel = form.elements.cab; const noEl = form.elements.no; const hint = el.querySelector('#mv-hint');
+      let auto = false;
+      const check = () => {
+        const cid = realCab(sel.value); const n = parseInt(normDigits(noEl.value), 10);
+        const ex = cid && n ? S.connsOf(cid).find((c) => c.no === n && c.id !== sub.connectionId) : null;
+        hint.hidden = !ex; hint.textContent = ex ? `الجوزة ${n} موجودة (${S.subsOfConn(ex.id).map((s) => s.name).join('، ')}) — سيصير شريكًا على نفس الجوزة.` : '';
+      };
+      sel.addEventListener('change', () => { if (sel.value !== here) { noEl.value = S.nextNo(cabPhase(sel.value)); auto = true; } else { noEl.value = conn ? conn.no : ''; auto = false; } check(); });
+      noEl.addEventListener('input', () => { auto = false; check(); });
+      check();
+    },
+  });
+  return w;
+}
 const forms = {};
+forms.move = (fd, form) => {
+  const id = form.dataset.id; const sub = S.ix().sub.get(id); if (!sub) return closeSheet();
+  const raw = fd.get('cab'); const cabId = String(raw).startsWith('loose:') ? S.looseCabinet(String(raw).slice(6)).id : raw;
+  const no = parseInt(normDigits(fd.get('no') || ''), 10) || undefined;
+  const c = S.moveSubscriber(id, cabId, no);
+  closeSheet();
+  toast(c ? `تم نقل ${sub.name} — ${S.pathText(S.ix().sub.get(id))} (جوزة ${c.no})` : 'تعذّر النقل');
+};
 forms.sub = (fd, form) => {
   const name = (fd.get('name') || '').trim();
   const ampMode = fd.get('ampmode') || '';
@@ -169,7 +206,6 @@ export function paySheet(subId, preYm) {
     const tag = part ? `<small>متبقي ${fmtNum(S.remainOf(s, m))}</small>` : unpaid.includes(m) ? '' : '<small>مقدّم</small>';
     return `<label class="mchip ${unpaid.includes(m) ? 'late' : ''}"><input type="checkbox" name="ym" value="${m}" ${m === first ? 'checked' : ''}><span>${esc(ymLabel(m))}${tag}</span></label>`;
   };
-  const canPrint = canPrintNative();
   const hasBillable = months.some(billable);
   const credit = S.creditOf(subId); // «له علينا»: يُخصم تلقائيًا من المطلوب
   const w = openSheet(`<form data-form="pay" data-id="${subId}">
@@ -184,7 +220,6 @@ export function paySheet(subId, preYm) {
       ${unpaid.filter(billable).length > 1 ? `<button type="button" class="link" data-all>تحديد كل المتأخر (${unpaid.filter(billable).length})</button>` : ''}
     </div>
     ${hasBillable ? `<div class="total"><span id="pay-rest-l">المطلوب للأشهر المحددة</span><b id="pay-total">${money(due)}</b></div>` : ''}
-    ${canPrint && hasBillable ? `<label class="permrow" style="border-top:0"><input type="checkbox" name="doprint" ${printerSaved() ? 'checked' : ''}><span class="sw"></span><div class="grow"><b>طباعة وصل واحد لكل الأشهر</b><small>بعد التسجيل مباشرة، أوقفه لتسجيل بلا طباعة</small></div></label>` : ''}
     <button class="btn primary block lg" type="submit" ${hasBillable ? '' : 'disabled'}>${icon('check')}تسجيل الدفعة</button>
   </form>`, {
     onMount: (el) => {
@@ -227,7 +262,6 @@ forms.pay = (fd, form) => {
   if (!yms.length) return toast('اختر شهرًا واحدًا على الأقل');
   const id = form.dataset.id;
   const sub = S.ix().sub.get(id);
-  const wantPrint = fd.get('doprint') !== null;
   const total = S.totalRemain(id, yms);
   const amount = parseNum(fd.get('amount'));
   const useCr = fd.get('usecr') !== null;
@@ -237,8 +271,8 @@ forms.pay = (fd, form) => {
   if (!r) return toast(noPriceMsg(yms[0]));
   closeSheet();
   const cn = r.credit ? ` + له علينا ${fmtNum(r.credit)}` : '';
-  toast(r.short ? `استلمت ${fmtNum(r.total)}${cn} — يتبقى ${fmtNum(r.short)}` : `تم استلام ${fmtNum(r.total)}${cn} — ${sub.name}`, { undo: () => S.restoreRecords(r.prev), extra: printExtra(r.receipt.id), snd: 'pay' });
-  if (wantPrint) autoPrintReceipt(r.receipt.id, true); // وصل واحد لكل الأشهر
+  toast(r.short ? `استلمت ${fmtNum(r.total)}${cn} — يتبقى ${fmtNum(r.short)}` : `تم استلام ${fmtNum(r.total)}${cn} — ${sub.name}`, { undo: () => S.restoreRecords(r.prev), extra: printExtra(r.receipt.id, autoWillPrint()), snd: 'pay' });
+  autoPrintReceipt(r.receipt.id); // وصل واحد لكل الأشهر، بنفس مسار بقية التسديدات
 };
 // نص إضافي للتوست عند خصم «له علينا» أثناء التسديد
 const crNote = (prev) => { const i = S.payInfo(prev); return i.credit ? ` (استُلم ${fmtNum(i.cash)} + له علينا ${fmtNum(i.credit)})` : ''; };
@@ -467,8 +501,7 @@ const mb = (n) => `${(n / 1048576).toFixed(1)} م.ب`;
 export function updateSheet(u) {
   hideToast();
   const w = openSheet(`<h3 class="sh-title">تحديث جديد متوفر</h3>
-    <div class="card" style="box-shadow:none;background:var(--surface2)"><div class="card-hr"><b>الإصدار ${u.build}</b><small>أنت على ${currentBuild() || 'غير معروف'} · ${mb(u.size)}</small></div>
-      ${u.notes ? `<p class="muted sm" style="white-space:pre-wrap;max-height:130px;overflow:auto">${esc(u.notes.slice(0, 700))}</p>` : ''}</div>
+    <div class="card" style="box-shadow:none;background:var(--surface2)"><div class="card-hr"><b>الإصدار ${u.build}</b><small>أنت على ${currentBuild() || 'غير معروف'} · ${mb(u.size)}</small></div></div>
     <div id="upd-prog" hidden><div class="bar"><i style="width:0%"></i></div><p class="hint" id="upd-t"></p></div>
     <button class="btn primary block lg" id="upd-go">${icon('download')}تنزيل وتثبيت</button>
     <button class="btn ghost block" id="upd-later">لاحقًا</button>`);
@@ -588,6 +621,11 @@ function monthSheet(sub, ym) {
   items.push(menuItem('wallet', 'تسديد مبلغ جزئي أو مختلف', 'tbl-partial', d));
   if (k === 'paid' || k === 'partial') items.push(menuItem('undo', 'إلغاء التسديد', 'tbl-cancel', d, true));
   menuSheet(`${sub.name} — ${y} / شهر ${m}`, items);
+}
+// ضغطة مطولة على اسم المشترك في وضع التعديل: تغيير موقعه
+export function tableHold({ sub, col }) {
+  if (col !== 'name' || !ui.tblEdit) return false;
+  haptic('light'); moveSheet(sub.id); return true;
 }
 export function tableTap({ sub, col, m }) {
   const edit = ui.tblEdit;

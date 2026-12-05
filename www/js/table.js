@@ -31,7 +31,7 @@ function buildRows(q = '') {
   return { rows, ys, total: y };
 }
 
-export function mountTable(wrap, { year, onTap, query }) {
+export function mountTable(wrap, { year, onTap, onHold, query }) {
   if (cur && cur.cleanup) cur.cleanup();
   const canvas = wrap.querySelector('canvas'); const ctx = canvas.getContext('2d');
   const cs = getComputedStyle(document.documentElement);
@@ -151,15 +151,19 @@ export function mountTable(wrap, { year, onTap, query }) {
   canvas.addEventListener('pointerdown', (e) => {
     canvas.setPointerCapture(e.pointerId); stopFling(); T.busy = true;
     ptrs.set(e.pointerId, rel(e));
-    if (ptrs.size === 1) { const p = rel(e); pan = { x: p.x, y: p.y, t: performance.now(), moved: 0, vx: 0, vy: 0, lt: performance.now() }; }
-    else if (ptrs.size === 2) { pan = null; pinch = { d: dist(), s: T.s }; }
+    if (ptrs.size === 1) {
+      const p = rel(e); const me = { x: p.x, y: p.y, t: performance.now(), moved: 0, vx: 0, vy: 0, lt: performance.now(), held: false }; pan = me;
+      // ضغطة مطولة (نصف ثانية دون حركة): يعالجها onHold (اسم المشترك ← تغيير الموقع)
+      const h = onHold && hit(p.x, p.y);
+      if (h) setTimeout(() => { if (pan === me && me.moved < 9 && ptrs.size === 1 && onHold(h)) { me.held = true; lastTap = { t: 0, x: 0, y: 0 }; } }, 550);
+    } else if (ptrs.size === 2) { pan = null; pinch = { d: dist(), s: T.s }; }
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!ptrs.has(e.pointerId)) return;
     const p = rel(e); const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, p);
     if (ptrs.size >= 2 && pinch) {
       const m = mid(); zoomAt(m.x, m.y, pinch.s * dist() / pinch.d); request();
-    } else if (pan) {
+    } else if (pan && !pan.held) {
       const dx = p.x - prev.x; const dy = p.y - prev.y; pan.moved += Math.abs(dx) + Math.abs(dy);
       const now = performance.now(); const dt = Math.max(1, now - pan.lt); pan.vx = 0.8 * pan.vx + 0.2 * dx / dt; pan.vy = 0.8 * pan.vy + 0.2 * dy / dt; pan.lt = now;
       T.panX += dx; T.panY -= dy; clamp(); request();
@@ -171,7 +175,8 @@ export function mountTable(wrap, { year, onTap, query }) {
     if (pinch && ptrs.size < 2) pinch = null;
     if (pan && ptrs.size === 0) {
       const dur = performance.now() - pan.t;
-      if (pan.moved < 9 && dur < 500) {
+      if (pan.held) { /* انتهت ضغطة مطولة */ }
+      else if (pan.moved < 9 && dur < 500) {
         const now = performance.now();
         if (now - lastTap.t < 320 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30) { zoomAt(p.x, p.y, T.s < 1.4 ? T.s * 2 : 0.75); request(); lastTap = { t: 0, x: 0, y: 0 }; }
         else { lastTap = { t: now, x: p.x, y: p.y }; const h = hit(p.x, p.y); if (h && onTap) setTimeout(() => { if (lastTap.t === now) onTap(h); }, 330); }

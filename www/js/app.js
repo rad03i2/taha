@@ -4,7 +4,7 @@ import * as S from './store.js';
 import { applyDigits, closeSheet, sheetOpen, icon, toast, hideToast, banner } from './ui.js';
 import { nav } from './nav.js';
 import { routes, ui, resetViewState, cabinetList, subsList, loginView, loadingView, chatListHtml } from './views.js';
-import { actions, handleSubmit, holdInfo, holdDone, updateSheet, tableTap } from './forms.js';
+import { actions, handleSubmit, holdInfo, holdDone, updateSheet, tableTap, tableHold } from './forms.js';
 import { mountTable, tableBusy, tableRefresh } from './table.js';
 import { silentCheck } from './update.js';
 import * as SY from './sync.js';
@@ -124,7 +124,7 @@ function mountLive(kind) {
   if (kind === 'chat') { S.chatMarkRead(parse().id); window.scrollTo(0, 1e7); return; }
   if (kind === 'request') { liveOff = mountRequest(document.getElementById('req-main')); return; }
   if (kind === 'table') {
-    mountTable(document.getElementById('tbl'), { year: ui.tyear, onTap: tableTap, query: () => ui.tq });
+    mountTable(document.getElementById('tbl'), { year: ui.tyear, onTap: tableTap, onHold: tableHold, query: () => ui.tq });
     const tq = document.getElementById('tq');
     if (tq) tq.addEventListener('input', debounce(() => { ui.tq = tq.value; tableRefresh(); }, 80));
     return;
