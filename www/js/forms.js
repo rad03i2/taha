@@ -67,6 +67,7 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
   const title = sub ? 'تعديل المشترك' : conn ? `شريك على الجوزة ${conn.no}` : 'مشترك جديد';
   const w = openSheet(`<form data-form="sub" data-sub="${subId || ''}" data-conn="${connectionId || ''}" data-cab="${cabId || ''}">
     <h3 class="sh-title">${title}</h3>
+    ${sub ? `<button type="button" class="btn soft block" data-move>${icon('grid')}تغيير الموقع (الكابينة والجوزة)</button>` : ''}
     ${needCab ? `<label class="field"><span>الموقع</span><select name="cab">${cabs.map(({ g, p, c }) => `<option value="${c.id}" ${c.id === cabId ? 'selected' : ''}>${esc(shortGen(g.name))} › ${esc(shortPhase(p.name))} › ${esc(c.name)}</option>`).join('')}</select></label>` : ''}
     <label class="field"><span>الاسم الرباعي</span><input name="name" value="${esc(sub?.name || '')}" autocomplete="off" required ${sub ? '' : 'autofocus'}></label>
     <div class="two">
@@ -82,6 +83,7 @@ export function subSheet({ cabinetId, connectionId, subId } = {}) {
     onMount: (el) => {
       const form = el.querySelector('form');
       const noEl = form.elements.no; const hint = el.querySelector('#no-hint'); const cabSel = form.elements.cab;
+      const mv = form.querySelector('[data-move]'); if (mv) mv.onclick = () => { closeSheet(); setTimeout(() => moveSheet(subId), 230); };
       const check = () => {
         if (!noEl) return;
         const cid = realCab(cabSel ? cabSel.value : form.dataset.cab);

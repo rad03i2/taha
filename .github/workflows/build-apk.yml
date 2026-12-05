@@ -55,6 +55,5 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           TAG="build-${{ github.run_number }}"
-          NOTES="$(printf '%s' "$COMMIT_MSG" | head -n 12)"
-          [ -n "$NOTES" ] || NOTES="Debug-signed build of commit ${{ github.sha }}"
+          NOTES="Build ${{ github.run_number }}"
           gh release create "$TAG" out/hesabat-almolada.apk --title "APK $TAG" --notes "$NOTES" --latest
