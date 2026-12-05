@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
   public void onCreate(Bundle savedInstanceState) {
     registerPlugin(GLPowerPlugin.class);
     registerPlugin(GLPrintPlugin.class);
+    registerPlugin(GLContactsPlugin.class);
     super.onCreate(savedInstanceState);
     capture(getIntent());
   }

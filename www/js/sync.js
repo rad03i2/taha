@@ -12,7 +12,8 @@ export const role = () => (cfg() ? cfg().user.role : 'manager'); // بدون س�
 export const isManager = () => role() === 'manager';
 // صلاحيات المشرف: المدير (أو الوضع المحلي) يملك الكل، والمشرف كل شيء ما لم يوقفه المدير
 export const perms = () => (cfg() && cfg().user.perms) || {};
-export const can = (k) => !available() || !cfg() || isManager() || perms()[k] !== false;
+// المفتاح 'mgr' = للمدير فقط (مثل حذف المشتركين): لا يملكه المشرف مهما كانت صلاحياته
+export const can = (k) => !available() || !cfg() || isManager() || (k !== 'mgr' && perms()[k] !== false);
 
 const st = { state: 'idle', at: 0, err: '', busy: false };
 const subs = new Set();
@@ -142,7 +143,12 @@ export async function loadTeam() {
 const teamCall = async (fn, body) => {
   try { const r = await authed(fn, body); await loadTeam(); return r; } catch (e) { if (expired(e)) throw new Error(MSG.forbidden); throw new Error(friendly(e)); }
 };
-export const createSupervisor = ({ username, password, display, perms = {} }) => teamCall('user_create', { p_username: username, p_password: password, p_display: display, p_perms: perms });
+export async function createSupervisor({ username, password, display, perms = {} }) {
+  const r = await teamCall('user_create', { p_username: username, p_password: password, p_display: display, p_perms: perms });
+  // أيقونة شخص ثابتة للحساب الجديد تُسنَد من الآن (الأقل استعمالًا بين الفريق)
+  try { if (r && r.id) S.assignIcon(r.id, r.display || display, team || []); } catch (e) { /* لا يمنع إنشاء الحساب */ }
+  return r;
+}
 export const updateUser = (id, { display = null, password = null, active = null, perms = null }) => teamCall('user_update', { p_user: id, p_display: display, p_password: password, p_active: active, p_perms: perms });
 
 /* ───── الدفع والسحب ───── */

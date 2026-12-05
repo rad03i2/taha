@@ -1,9 +1,10 @@
 // الشاشات: كل دالة تعيد { html, tab } ويُركَّب الناتج في #view
 import * as SY from './sync.js';
-import { esc, fmtNum, ymNow, ymLabel, ymAdd, ymParse, MONTHS, timeAgo, normDigits } from './util.js';
+import { esc, fmtNum, ymNow, ymLabel, ymAdd, ymParse, MONTHS, timeAgo, normDigits, shortGen, shortPhase } from './util.js';
 import * as S from './store.js';
 import { icon, money, moneyShort, ring, bar, empty, chip } from './ui.js';
-import { GROUPS } from './fx.js';
+import { SOUNDS } from './fx.js';
+import { personAvatar } from './avatars.js';
 import { PERMS } from './perms.js';
 import { currentBuild } from './update.js';
 import { printerName } from './print.js';
@@ -71,7 +72,7 @@ function onboarding() {
   <p>سجّل المشتركين والأمبيرات والأشهر والديون في مكان واحد، بدل الدفتر الورقي.</p>
   <form class="card w-form" data-form="onboard">
     <label class="field"><span>اسم المولدة</span><input name="name" value="المولدة 1" required autocomplete="off"></label>
-    <label class="field"><span>سعر الأمبير (شهريًا)</span><input name="price" inputmode="decimal" placeholder="مثال: 7000" autocomplete="off"></label>
+    <label class="field"><span>سعر الأمبير (شهريًا)</span><input name="price" data-money inputmode="decimal" placeholder="مثال: 7000" autocomplete="off"></label>
     <label class="field"><span>اسمك (يظهر في سجل النشاط)</span><input name="user" placeholder="اختياري" autocomplete="off"></label>
     <button class="btn primary block lg" type="submit">ابدأ الاستخدام</button>
   </form>
@@ -533,35 +534,30 @@ export function prices() {
 /* ───────── الأصوات ───────── */
 export function sounds() {
   const st = S.settings();
-  const vol = Math.round((st.volume ?? 0.8) * 100);
+  const vol = Math.round(Math.min(1, st.volume ?? 1) * 100);
   const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`;
-  const group = (g) => {
-    const G = GROUPS[g]; const cur = st[G.key] || G.def;
-    return `${secH(G.title)}<div class="card list">${G.list.map((o) => `<button class="set snd ${cur === o.id ? 'on' : ''}" data-act="snd-pick" data-g="${g}" data-id="${o.id}" data-silent="1"><span class="rad"></span><div class="grow"><b>${o.t}</b><small>${o.d}</small></div>${icon('play', 'chev')}</button>`).join('')}</div>`;
-  };
-  const html = appbar({ title: 'الأصوات', sub: 'اختر النمط الذي يعجبك وسيُسمعك إياه' }) + `
+  const list = SOUNDS.map((o) => `<button class="set snd" data-act="snd-play" data-id="${o.id}" data-silent="1">${icon(o.ic, 'set-ic')}<div class="grow"><b>${o.t}</b><small>${o.d}</small></div>${icon('play', 'chev')}</button>`).join('');
+  const html = appbar({ title: 'الأصوات', sub: 'اضغط على أي صوت لسماعه' }) + `
   <main class="body">
     <div class="card list">
       <button class="set" data-act="toggle-sound" data-silent="1">${icon('volume', 'set-ic')}<div class="grow"><b>الأصوات</b><small>${st.sound !== false ? 'مفعّلة' : 'متوقفة'}</small></div>${sw(st.sound !== false)}</button>
       <button class="set" data-act="toggle-haptic" data-silent="1">${icon('vibrate', 'set-ic')}<div class="grow"><b>الاهتزاز</b><small>${st.haptic !== false ? 'مفعّل' : 'متوقف'}</small></div>${sw(st.haptic !== false)}</button>
     </div>
     <div class="card"><div class="card-hr"><h3 class="card-h">مستوى الصوت</h3><b id="vol-v">${vol}%</b></div><input class="vol" type="range" min="20" max="100" step="5" value="${vol}" data-vol aria-label="مستوى الصوت"></div>
-    ${group('touch')}${group('done')}${group('notify')}
-    <p class="hint">أصوات الإشعارات التي تصل والتطبيق مغلق هي صوت إشعارات هاتفك نفسه، وتُغيَّر من إعدادات إشعارات الهاتف.</p>
+    ${secH('أصوات التطبيق')}<div class="card list">${list}</div>
+    <p class="hint">أصوات الإشعارات التي تصل والتطبيق مغلق هي صوت إشعار «التنبيهات» نفسه على هاتفك.</p>
   </main>`;
   return { tab: 'more', html };
 }
 
 /* ───────── الملفات الشخصية ───────── */
 const ROLE = { manager: 'مدير', supervisor: 'مشرف' };
-export const profAvatar = (p, big = false) => (p.avatar && String(p.avatar).startsWith('data:image')
-  ? `<span class="av img ${big ? 'big' : ''}"><img src="${p.avatar}" alt=""></span>`
-  : `<span class="av ${big ? 'big' : ''}" style="--h:${HUES[(String(p.name || '').charCodeAt(0) || 0) % HUES.length]}">${esc([...String(p.name || '؟').trim()][0] || '؟')}</span>`);
+export const profAvatar = (p, big = false) => personAvatar(p, big); // أيقونة شخص ثابتة لكل حساب (بلا صور)
 // الفريق: ملفي أولًا ثم الباقون (مع من أنشأهم المدير ولم يدخلوا بعد)
 export function teamProfiles() {
   const me = S.myId(); const map = new Map();
-  for (const p of S.profiles()) map.set(p.id, { id: p.id, name: p.name, role: p.role, avatar: p.avatar });
-  for (const t of SY.teamList() || []) if (!map.has(t.id)) map.set(t.id, { id: t.id, name: t.display, role: t.role, avatar: '' });
+  for (const p of S.profiles()) map.set(p.id, { id: p.id, name: p.name, role: p.role, icon: p.icon });
+  for (const t of SY.teamList() || []) if (!map.has(t.id)) map.set(t.id, { id: t.id, name: t.display, role: t.role });
   const all = [...map.values()].filter((p) => p.name);
   const mine = all.filter((p) => p.id === me); const others = all.filter((p) => p.id !== me);
   others.sort((a, b) => (a.role === 'manager' ? 0 : 1) - (b.role === 'manager' ? 0 : 1) || a.name.localeCompare(b.name, 'ar'));
@@ -570,8 +566,7 @@ export function teamProfiles() {
 const profCard = (p, isMe) => `<div class="prof ${isMe ? 'me' : ''}">
   ${profAvatar(p, true)}
   <div class="grow"><b style="white-space:nowrap">${esc(p.name)}${isMe ? ' <small class="you">(أنت)</small>' : ''}</b><span class="chip ${p.role === 'manager' ? 'paid' : 'free'}">${ROLE[p.role] || 'مشرف'}</span></div>
-  ${isMe ? `<button class="mini sq" data-act="avatar-pick" data-silent="1" aria-label="تغيير الصورة">${icon('camera')}</button>`
-    : `<button class="chat-btn" data-act="go" data-to="/chat/${p.id}" aria-label="دردشة">${icon('chat')}${S.chatUnreadFrom(p.id) ? `<i class="badge">${S.chatUnreadFrom(p.id)}</i>` : ''}</button>`}
+  ${isMe ? '' : `<button class="chat-btn" data-act="go" data-to="/chat/${p.id}" aria-label="دردشة">${icon('chat')}${S.chatUnreadFrom(p.id) ? `<i class="badge">${S.chatUnreadFrom(p.id)}</i>` : ''}</button>`}
 </div>`;
 
 export function more() {
@@ -595,7 +590,7 @@ export function more() {
     </div>
     ${secH('العرض')}
     <div class="card list">
-      ${setRow('volume', 'الأصوات', st.sound !== false ? 'مفعّلة · اضغط لاختيار النمط' : 'متوقفة', 'go', 'data-to="/sounds"')}
+      ${setRow('volume', 'الأصوات', st.sound !== false ? 'مفعّلة' : 'متوقفة', 'go', 'data-to="/sounds"')}
       ${setRow('moon', 'المظهر', { auto: 'تلقائي', light: 'فاتح', dark: 'داكن' }[st.theme], 'cycle-theme')}
     </div>
     ${secH('البيانات')}
@@ -614,6 +609,8 @@ export function more() {
 }
 
 /* ───────── الدردشة ───────── */
+const REQ_ST = { pending: ['قيد الانتظار', 'clock'], done: ['تم الحذف', 'check'], rejected: ['رُفض الطلب', 'x'] };
+const hm12 = (ts) => { const d = new Date(ts); const h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'ص' : 'م'}`; };
 export function chatListHtml(id) {
   const msgs = S.chatWith(id); const me = S.myId();
   if (!msgs.length) return `<div class="empty">${icon('chat', 'big')}<h3>ابدأ المحادثة</h3><p>الرسائل رسمية وتصل للطرف الآخر كإشعار حتى والتطبيق مغلق.</p></div>`;
@@ -621,11 +618,22 @@ export function chatListHtml(id) {
   return msgs.map((m) => {
     const d = new Date(m.at); const dk = `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())}`;
     const sep = dk !== day ? `<div class="cdate"><span>${dk}</span></div>` : ''; day = dk;
-    return `${sep}<div class="bub ${m.from === me ? 'mine' : 'theirs'}"><p>${esc(m.body)}</p><small>${p2(d.getHours())}:${p2(d.getMinutes())}</small></div>`;
+    const tm = hm12(m.at);
+    if (m.req && m.req.type === 'delsub') {
+      // بطاقة طلب حذف مشترك: يرسلها المشرف، والمدير يؤكد (بمعادلة) أو يرفض
+      const st = REQ_ST[m.req.status] ? m.req.status : 'pending'; const mine = m.from === me;
+      const sub = S.ix().sub.get(m.req.subId); const loc = sub ? S.pathText(sub) : '';
+      return `${sep}<div class="bub req ${mine ? 'mine' : 'theirs'} ${st}"><div class="req-h">${icon('trash')}<b>طلب حذف مشترك</b></div>
+        <p class="req-n">${esc(m.req.subName)}</p>${loc ? `<span class="req-loc">${esc(loc)}</span>` : ''}
+        <div class="req-st ${st}">${icon(REQ_ST[st][1])}<span>${mine && st === 'pending' ? 'بانتظار قرار المدير' : REQ_ST[st][0]}</span></div>
+        ${!mine && st === 'pending' && SY.isManager() ? `<div class="req-btns"><button class="btn danger sm" data-act="req-confirm" data-id="${m.id}">تأكيد الحذف</button><button class="btn ghost sm" data-act="req-reject" data-id="${m.id}">رفض</button></div>` : ''}
+        <small>${tm}</small></div>`;
+    }
+    return `${sep}<div class="bub ${m.from === me ? 'mine' : 'theirs'}"><p>${esc(m.body)}</p><small>${tm}</small></div>`;
   }).join('');
 }
 export function chatView({ id }) {
-  const other = teamProfiles().find((p) => p.id === id) || { id, name: 'مستخدم', role: 'supervisor', avatar: '' };
+  const other = teamProfiles().find((p) => p.id === id) || { id, name: 'مستخدم', role: 'supervisor' };
   const html = `<header class="appbar chat-hd"><div class="ab-row"><button class="ab-btn" data-act="back" aria-label="رجوع">${icon('back')}</button>${profAvatar(other)}<div class="ab-title"><h1>${esc(other.name)}</h1><p>${ROLE[other.role] || 'مشرف'}</p></div></div></header>
   <main class="body chat-body"><div id="chat-list">${chatListHtml(id)}</div></main>
   <form class="chat-bar" data-form="chat" data-to="${id}"><input name="body" placeholder="اكتب رسالة…" autocomplete="off" enterkeyhint="send"><button class="send" type="submit" aria-label="إرسال">${icon('send')}</button></form>`;
@@ -681,7 +689,7 @@ export function importView() {
   const html = appbar({ title: 'إدخال سريع', sub: 'انقل الدفتر دفعة واحدة' }) + `
   <main class="body">
     ${cabs.length ? `<form class="card" data-form="import">
-      <label class="field"><span>الكابينة</span><select name="cab">${cabs.map(({ g, p, c }) => `<option value="${c.id}">${esc(g.name)} › ${esc(p.name)} › ${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="field"><span>الموقع</span><select name="cab">${cabs.map(({ g, p, c }) => `<option value="${c.id}">${esc(shortGen(g.name))} › ${esc(shortPhase(p.name))} › ${esc(c.name)}</option>`).join('')}</select></label>
       <label class="field"><span>الأسماء (سطر لكل مشترك)</span>
         <textarea name="text" rows="9" id="imp-text" placeholder="26 أحمد صالح 6&#10;27 إبراهيم طه 4&#10;29 محمود علي 3&#10;29 حمد جاسم 2"></textarea></label>
       <p class="hint">الصيغة: <b>رقم الجوزة</b> ثم <b>الاسم</b> ثم <b>الأمبيرات</b>. تكرار نفس الرقم يضيف شريكًا على نفس الجوزة.</p>

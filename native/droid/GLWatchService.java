@@ -9,8 +9,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -49,7 +51,9 @@ public class GLWatchService extends Service {
   static volatile boolean legacy = false;   // الخادم بلا notif_pull: نسحب عبر sync_pull
   static final String PREFS = "gl_watch";
   static final String CH_SVC = "gl-service";
-  static final String CH_ALERT = "gl-alerts";
+  // قناة التنبيهات بصوت التطبيق (gl_notify.wav في res/raw). إعدادات القناة لا تتغير بعد إنشائها فاستُبدل معرّفها وحُذفت القديمة
+  static final String CH_ALERT = "gl-alerts-2";
+  static final String CH_ALERT_OLD = "gl-alerts";
   static final int FG_ID = 1;
 
   private final Handler h = new Handler(Looper.getMainLooper());
@@ -372,7 +376,8 @@ public class GLWatchService extends Service {
           .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
           .setPriority(NotificationCompat.PRIORITY_MAX)
           .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-          .setDefaults(NotificationCompat.DEFAULT_ALL)
+          .setSound(soundUri(c))
+          .setDefaults(NotificationCompat.DEFAULT_VIBRATE | NotificationCompat.DEFAULT_LIGHTS)
           .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
           .setAutoCancel(true)
           .setWhen(when)
@@ -421,9 +426,12 @@ public class GLWatchService extends Service {
 
   private void makeChannels() { ensureChannels(this); }
 
+  static Uri soundUri(Context c) { return Uri.parse("android.resource://" + c.getPackageName() + "/raw/gl_notify"); }
+
   static void ensureChannels(Context c) {
     if (Build.VERSION.SDK_INT < 26) return;
     NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+    try { nm.deleteNotificationChannel(CH_ALERT_OLD); } catch (Exception e) { /* لا شيء */ }
     NotificationChannel svc = new NotificationChannel(CH_SVC, "اتصال التنبيهات", NotificationManager.IMPORTANCE_MIN);
     svc.setDescription("إشعار صامت يبقي التطبيق جاهزًا لاستقبال التنبيهات");
     svc.setShowBadge(false);
@@ -432,6 +440,7 @@ public class GLWatchService extends Service {
     al.setDescription("التسديد والملاحظات وحركات الفريق");
     al.enableVibration(true);
     al.setShowBadge(true);
+    al.setSound(soundUri(c), new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
     al.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
     nm.createNotificationChannel(al);
   }

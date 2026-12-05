@@ -96,7 +96,7 @@ document.addEventListener('pointerup', flushDeferred);
 // إخفاء الأزرار المقابلة للصلاحيات الموقوفة (تُشتق من جدول perms.js)
 let permSig = '';
 function applyPerms() {
-  const off = ['pay', 'subs', 'debts', 'notes', 'books', 'data'].filter((k) => !SY.can(k));
+  const off = ['pay', 'subs', 'debts', 'notes', 'books', 'data', 'mgr'].filter((k) => !SY.can(k));
   const sig = off.join(',');
   if (sig === permSig) return; permSig = sig;
   const sels = [];
@@ -188,7 +188,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const r = e.target.closest && e.target.closest('[data-vol]'); if (!r) return;
-  S.setSetting('volume', r.value / 100); sfx.preview('touch', S.settings().sndTouch || 'soft');
+  S.setSetting('volume', r.value / 100); sfx.preview('pay');
 });
 
 window.addEventListener('hashchange', () => { hideToast(); while (closeSheet()); cancelAnimationFrame(rafId); rafId = 0; render(false); });

@@ -1,6 +1,7 @@
 // المخزن: كل البيانات في الذاكرة + حفظ تلقائي في IndexedDB.
 // كل سجل له id فريد وتاريخ تعديل وعلامة حذف ناعم، ليصلح للمزامنة السحابية لاحقًا.
-import { uid, ymNow, ymIdx, ymRange, normDigits, parseNum, fmtNum, CUR } from './util.js';
+import { leastUsedIcon } from './avatars.js';
+import { uid, ymNow, ymIdx, ymRange, normDigits, parseNum, fmtNum, shortGen, shortPhase, CUR } from './util.js';
 
 const fmtMoney = (n) => `${fmtNum(n)} ${CUR}`;
 
@@ -18,7 +19,7 @@ const blank = () => ({
   v: 1,
   deviceId: uid(),
   createdAt: Date.now(),
-  settings: { pricePerAmp: 0, theme: 'auto', user: '', onboarded: false, sound: true, haptic: true, watch: true, autoPrint: true, volume: 0.8, sndTouch: 'soft', sndNotify: 'chime', sndDone: 'cheer' },
+  settings: { pricePerAmp: 0, theme: 'auto', user: '', onboarded: false, sound: true, haptic: true, watch: true, autoPrint: true, volume: 1, sndVer: 2 },
   generators: [],
   phases: [],
   cabinets: [],
@@ -89,6 +90,9 @@ function migrate(d) {
   const b = blank();
   const out = { ...b, ...d, settings: { ...b.settings, ...(d.settings || {}) } };
   delete out.settings.currency; delete out.settings.digits;
+  // الأصوات الجديدة (ملفات مسجّلة): نمسح خيارات الأنماط القديمة، ومستوى الصوت الافتراضي القديم 80% يصير 100%
+  for (const k of ['sndTouch', 'sndNotify', 'sndDone']) delete out.settings[k];
+  if (!d.settings || !d.settings.sndVer) { out.settings.sndVer = 2; if (!d.settings || d.settings.volume === undefined || d.settings.volume === 0.8) out.settings.volume = 1; }
   for (const k of ['generators', 'phases', 'cabinets', 'connections', 'subscribers', 'debts', 'notes', 'log', 'receipts', 'ledger', 'parties', 'prices', 'profiles', 'chat']) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
@@ -190,7 +194,7 @@ export function pathOf(sub) {
 export const pathText = (sub) => {
   const { cab, phase, gen } = pathOf(sub);
   const showGen = ix().gen.size > 1;
-  return [showGen && gen && gen.name, phase && phase.name, cab && cab.name].filter(Boolean).join(' › ');
+  return [showGen && gen && shortGen(gen.name), phase && shortPhase(phase.name), cab && cab.name].filter(Boolean).join(' › ');
 };
 
 /* ───────── الأسعار والاستحقاق ───────── */
@@ -645,6 +649,15 @@ export function resetLocal(keepStructure = true) {
 /* ───── الملفات الشخصية والدردشة ───── */
 export const myId = () => db.settings.uid || '';
 export const profiles = () => live('profiles');
+// أيقونة ثابتة لمشرف جديد: الأقل استعمالًا بين أيقونات الفريق (تُحفظ في ملفه الشخصي فتتطابق على كل الأجهزة)
+export function assignIcon(id, name, accounts = []) {
+  const cur = db.profiles.find((p) => p.id === id);
+  if (cur && Number.isInteger(cur.icon)) return cur.icon;
+  const seen = new Map(); for (const a of [...accounts, ...db.profiles.filter((p) => !p.deleted)]) if (a.id !== id) seen.set(a.id, { ...(seen.get(a.id) || {}), ...a }); // الملف الشخصي (بأيقونته المحفوظة) يغلب بيانات القائمة
+  const icon = leastUsedIcon([...seen.values()]);
+  if (cur) { Object.assign(cur, { icon, deleted: false }); stamp(cur); changed(); } else add('profiles', { id, name, role: 'supervisor', avatar: '', icon });
+  return icon;
+}
 export function upsertProfile({ id, name, role, avatar }) {
   const cur = db.profiles.find((p) => p.id === id);
   const patch = { name, role, deleted: false }; if (avatar !== undefined) patch.avatar = avatar;
@@ -664,9 +677,18 @@ export function chatWith(otherId) {
 export const chatUnreadFrom = (otherId) => { const r = readMap()[otherId] || 0; return live('chat').filter((m) => m.from === otherId && m.to === myId() && m.at > r).length; };
 export const chatUnread = () => { const me = myId(); const r = readMap(); return live('chat').filter((m) => m.to === me && m.at > (r[m.from] || 0)).length; };
 export function chatMarkRead(otherId) { const r = readMap(); r[otherId] = Date.now() + 1; try { localStorage.setItem(readKey, JSON.stringify(r)); } catch (e) { /* لا شيء */ } }
-export function sendChat(toId, body) {
-  const t = Date.now();
-  return add('chat', { from: myId(), fromName: db.settings.user || '', to: toId, body: String(body).slice(0, 2000), at: t });
+export function sendChat(toId, body, req) {
+  const rec = { from: myId(), fromName: db.settings.user || '', to: toId, body: String(body).slice(0, 2000), at: Date.now() };
+  if (req) rec.req = req; // رسالة «طلب» خاصة: { type: 'delsub', subId, subName, status: 'pending' | 'done' | 'rejected' }
+  return add('chat', rec);
+}
+export const managerProfile = () => profiles().find((p) => p.role === 'manager');
+export const chatMsg = (id) => live('chat').find((m) => m.id === id);
+// طلبات حذف المشتركين (يرسلها المشرف للمدير عبر الدردشة)
+export const pendingDelReq = (subId) => live('chat').find((m) => m.req && m.req.type === 'delsub' && m.req.subId === subId && m.req.status === 'pending');
+export function setReq(id, patch) {
+  const m = chatMsg(id); if (!m || !m.req) return null;
+  return upd('chat', id, { req: { ...m.req, ...patch, at: Date.now(), by: db.settings.user || '' } });
 }
 
 export function setLastPull(c) { db.sync.lastPull = c; scheduleSave(); }

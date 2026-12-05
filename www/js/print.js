@@ -3,7 +3,6 @@ import * as S from './store.js';
 import { openSheet, closeSheet, icon, toast, hideToast, money as _m } from './ui.js';
 import { loadFonts, payReceiptDoc, statementDoc, debtDoc, testDoc, credDoc, toEscPos, toBase64 } from './receipt.js';
 import { esc } from './util.js';
-import { sfx } from './fx.js';
 
 const C = () => window.Capacitor;
 const native = () => !!(C() && C().isNativePlatform && C().isNativePlatform());
@@ -37,7 +36,7 @@ export async function pickPrinter(done) {
     body.querySelectorAll('.pr-it').forEach((b) => { b.onclick = () => {
       const sel = { name: b.dataset.name, address: b.dataset.addr };
       try { localStorage.setItem('gl.printer', JSON.stringify(sel)); } catch (e) { /* لا شيء */ }
-      sfx.ok(); closeSheet(); toast(`تم اختيار الطابعة: ${sel.name || sel.address}`); if (done) done(sel);
+      closeSheet(); toast(`تم اختيار الطابعة: ${sel.name || sel.address}`); if (done) done(sel);
     }; });
     body.querySelector('[data-bt]').onclick = () => P().openSettings();
     body.querySelector('[data-rf]').onclick = draw;
@@ -60,7 +59,7 @@ export async function doPrint(canvas, { silent = false } = {}) {
   if (!silent) { hideToast(); toast('جارٍ الطباعة…'); }
   try {
     await P().print({ address: pr.address, data: toBase64(toEscPos(canvas)) });
-    if (!silent) { sfx.ok(); toast('تمت الطباعة ✓'); }
+    if (!silent) toast('تمت الطباعة ✓');
     return true;
   } catch (e) { toast(friendly(e && e.message), silent ? { extra: [{ label: 'إعادة الطباعة', ic: 'printer', fn: () => doPrint(canvas) }] } : {}); return false; }
 }

@@ -37,7 +37,7 @@ P
 M=$A/app/src/main/AndroidManifest.xml
 grep -q 'android.permission.VIBRATE' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.VIBRATE" />#' "$M"
 # permissions: vibration, notifications (Android 13+), battery exemption, background service, start after boot
-for PERM in VIBRATE POST_NOTIFICATIONS REQUEST_IGNORE_BATTERY_OPTIMIZATIONS FOREGROUND_SERVICE FOREGROUND_SERVICE_SPECIAL_USE RECEIVE_BOOT_COMPLETED REQUEST_INSTALL_PACKAGES BLUETOOTH BLUETOOTH_ADMIN BLUETOOTH_CONNECT RECORD_AUDIO MODIFY_AUDIO_SETTINGS; do
+for PERM in VIBRATE POST_NOTIFICATIONS REQUEST_IGNORE_BATTERY_OPTIMIZATIONS FOREGROUND_SERVICE FOREGROUND_SERVICE_SPECIAL_USE RECEIVE_BOOT_COMPLETED REQUEST_INSTALL_PACKAGES BLUETOOTH BLUETOOTH_ADMIN BLUETOOTH_CONNECT RECORD_AUDIO MODIFY_AUDIO_SETTINGS READ_CONTACTS; do
   grep -q "android.permission.$PERM\"" "$M" || sed -i "s#<uses-permission android:name=\"android.permission.INTERNET\" />#<uses-permission android:name=\"android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.$PERM\" />#" "$M"
 done
 
@@ -88,4 +88,7 @@ J=$A/app/src/main/java/com/taha/generator
 mkdir -p "$J" "$RES/drawable"
 cp native/droid/*.java "$J/"
 cp native/droid/ic_stat_bolt.xml "$RES/drawable/"
+# صوت إشعارات الهاتف (قناة التنبيهات) = نفس صوت الإشعارات داخل التطبيق
+mkdir -p "$RES/raw"
+cp www/sounds/notification.wav "$RES/raw/gl_notify.wav"
 echo "patched"

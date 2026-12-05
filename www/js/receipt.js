@@ -7,7 +7,8 @@ const M = 12;
 const FONT = (w, s) => `${w} ${s}px Cairo, "Noto Sans Arabic", sans-serif`;
 const p2 = (n) => String(n).padStart(2, '0');
 const dateStr = (ts) => { const d = new Date(ts); return `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())}`; };
-const timeStr = (ts) => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+// الوقت بنظام 12 ساعة: 6:23:05 م
+const timeStr = (ts) => { const d = new Date(ts); const h = d.getHours(); return `${h % 12 || 12}:${p2(d.getMinutes())}:${p2(d.getSeconds())} ${h < 12 ? 'ص' : 'م'}`; };
 const money = (n) => `${fmtNum(n)} ${CUR}`;
 const BOLT = 'M13.2 2.5 5.2 13.6h5.6l-1 7.9 8-11.1h-5.6z';
 
@@ -97,49 +98,52 @@ class Doc {
     this.font(700, 22); x.fillText(CUR, start, top + h - 16);
     x.direction = 'rtl'; this.y = top + h + 8; return this;
   }
-  // شبكة أشهر السنة: 6 × 2
-  // خلية شهر: الملوّن للمعاينة والصورة، وأنماط بالأبيض والأسود للطباعة الحرارية
-  cell(x, cx, cy, w, h, tone, num, fs = 22) {
-    const C = { green: '#138A4B', red: '#D12B2B', yellow: '#F2B01E', blue: '#2563EB' };
-    x.save();
-    let numCol = '#000';
-    if (this.color && C[tone]) {
-      x.fillStyle = C[tone]; x.beginPath(); x.roundRect(cx, cy, w, h, 9); x.fill();
-      numCol = tone === 'yellow' ? '#3A2A00' : '#fff';
-    } else if (tone === 'green') { x.beginPath(); x.roundRect(cx, cy, w, h, 9); x.fill(); numCol = '#fff'; }
-    else if (tone === 'blue') { x.lineWidth = 3; x.beginPath(); x.roundRect(cx + 1.5, cy + 1.5, w - 3, h - 3, 9); x.stroke(); x.beginPath(); x.rect(cx + 2, cy + h / 2 + 4, w - 4, h / 2 - 6); x.fill(); }
-    else if (tone === 'red') { x.lineWidth = 4; x.beginPath(); x.roundRect(cx + 2, cy + 2, w - 4, h - 4, 9); x.stroke(); }
-    else if (tone === 'yellow') {
-      x.lineWidth = 4; x.beginPath(); x.roundRect(cx + 2, cy + 2, w - 4, h - 4, 9); x.stroke();
-      x.save(); x.beginPath(); x.roundRect(cx + 3, cy + 3, w - 6, h - 6, 7); x.clip(); x.lineWidth = 2;
-      for (let k = -h; k < w; k += 9) { x.beginPath(); x.moveTo(cx + k, cy + h); x.lineTo(cx + k + h, cy); x.stroke(); }
-      x.restore();
-    } else { x.lineWidth = 2; x.setLineDash([4, 4]); x.beginPath(); x.roundRect(cx + 1, cy + 1, w - 2, h - 2, 9); x.stroke(); x.setLineDash([]); }
-    this.font(800, fs); x.textAlign = 'center'; x.direction = 'ltr';
-    const ny = tone === 'blue' && !this.color ? cy + 27 : cy + h / 2 + 8;
-    if (!this.color && tone === 'yellow') { x.strokeStyle = '#fff'; x.lineWidth = 6; x.strokeText(String(num), cx + w / 2, ny); }
-    x.fillStyle = (tone === 'blue' && !this.color) ? '#000' : numCol; x.fillText(String(num), cx + w / 2, ny);
+  // خلية شهر (أشكال تُفهم بالأبيض والأسود على الورق الحراري، وبالألوان في المعاينة/الصورة):
+  // paid مربع ممتلئ · part نصفه السفلي ممتلئ · unpaid خط قطري من الزاوية العليا اليمنى إلى السفلى اليسرى · out حدّه منقّط (خارج المدة)
+  cell(x, cx, cy, w, h, kind, num, fs = 22) {
+    const PAL = { paid: '#138A4B', part: '#2563EB', unpaid: '#D12B2B', out: '#8A98AE' };
+    const col = this.color ? PAL[kind] : '#000';
+    const r = Math.min(9, h * 0.22); const lw = h < 30 ? 2.5 : 3;
+    const edge = (i) => { x.beginPath(); x.roundRect(cx + i, cy + i, w - 2 * i, h - 2 * i, Math.max(2, r - i)); };
+    x.save(); x.strokeStyle = col; x.fillStyle = col; x.lineCap = 'round';
+    let numCol = this.color ? '#0D1A2D' : '#000'; let ny = cy + h / 2 + fs * 0.36;
+    if (kind === 'paid') { edge(0); x.fill(); numCol = '#fff'; }
+    else if (kind === 'part') {
+      x.lineWidth = lw; edge(lw / 2); x.stroke();
+      x.save(); edge(lw / 2); x.clip(); x.fillRect(cx, cy + h / 2, w, h / 2); x.restore();
+      ny = cy + h / 2 - 4; // الرقم في النصف الأعلى الفارغ
+    } else if (kind === 'unpaid') {
+      x.lineWidth = lw; edge(lw / 2); x.stroke();
+      x.lineWidth = lw - 0.5; x.beginPath(); x.moveTo(cx + w - lw - 2, cy + lw + 2); x.lineTo(cx + lw + 2, cy + h - lw - 2); x.stroke();
+    } else {
+      x.lineWidth = h < 30 ? 2.5 : 2.5; x.setLineDash([0.1, h < 30 ? 4 : 5]); edge(lw / 2); x.stroke(); x.setLineDash([]);
+    }
+    if (num !== '' && num != null) {
+      this.font(800, fs); x.textAlign = 'center'; x.direction = 'ltr';
+      if (kind === 'unpaid') { x.strokeStyle = '#fff'; x.lineWidth = 7; x.lineJoin = 'round'; x.strokeText(String(num), cx + w / 2, ny); } // هالة بيضاء تفصل الرقم عن الخط القطري
+      x.fillStyle = numCol; x.fillText(String(num), cx + w / 2, ny);
+    }
     x.restore();
   }
-  // شبكة أشهر السنة: 6 × 2 مع مفتاح الألوان
+  // شبكة أشهر السنة: 6 × 2 ومفتاح الرموز تحتها
   year(sub, year) {
     const x = this.x; const cw = 56; const gap = 4; const ch = 46; const top0 = this.y + 4;
     const start = (W - (6 * cw + 5 * gap)) / 2;
+    const KIND = { green: 'paid', blue: 'part', red: 'unpaid', yellow: 'unpaid', nopr: 'unpaid' };
     for (let i = 0; i < 12; i++) {
-      const tone = S.monthTone(sub, `${year}-${p2(i + 1)}`);
+      const kind = KIND[S.monthTone(sub, `${year}-${p2(i + 1)}`)] || 'out'; // قبل بداية الحساب أو بعد الشهر الحالي أو بلا أمبيرية = خارج المدة
       const col = i % 6; const row = Math.floor(i / 6);
-      this.cell(x, W - start - col * (cw + gap) - cw, top0 + row * (ch + gap), cw, ch, tone, i + 1);
+      this.cell(x, W - start - col * (cw + gap) - cw, top0 + row * (ch + gap), cw, ch, kind, i + 1);
     }
-    this.y = top0 + 2 * ch + gap + 8;
-    const items = [['green', 'مسدد'], ['red', 'مستحق شهر'], ['yellow', 'مستحق أكثر من شهر'], ['blue', 'ناقص (مبلغ غير كافٍ)']];
-    this.font(600, 17);
-    items.forEach(([tone, t], idx) => {
+    this.y = top0 + 2 * ch + gap + 10;
+    const items = [['paid', 'مسدد'], ['part', 'ناقص'], ['out', 'خارج المدة'], ['unpaid', 'غير مسدد']];
+    items.forEach(([kind, t], idx) => {
       const col = idx % 2; const row = Math.floor(idx / 2);
-      const bx = col === 0 ? W - M - 22 : W / 2 - 4 - 22; const by = this.y + row * 26;
-      this.cell(x, bx, by, 22, 20, tone, '', 1);
-      x.direction = 'rtl'; x.textAlign = 'right'; this.font(600, 17); x.fillStyle = '#000'; x.fillText(t, bx - 6, by + 16);
+      const bx = col === 0 ? W - M - 26 : W / 2 - 4 - 26; const by = this.y + row * 32;
+      this.cell(x, bx, by, 26, 24, kind, '', 1);
+      x.direction = 'rtl'; x.textAlign = 'right'; this.font(600, 18); x.fillStyle = '#000'; x.fillText(t, bx - 7, by + 19);
     });
-    this.y += 56; return this;
+    this.y += 66; return this;
   }
   sig(label, w = 165) {
     const x = this.x; this.y += 30;
@@ -181,7 +185,7 @@ const locShort = (sub) => { const { gen, phase } = S.pathOf(sub); return `مول
 const monthNum = (ym) => { const { y, m } = ymParse(ym); return `${y} / شهر ${m}`; };
 const periodOf = (ym) => { const { y, m } = ymParse(ym); const last = new Date(y, m, 0).getDate(); return `من 1/${m}/${y} إلى ${last}/${m}/${y}`; };
 const dmy = (ts) => { const d = new Date(ts); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
-const hm = (ts) => { const d = new Date(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const hm = (ts) => { const d = new Date(ts); const h = d.getHours(); return `${h % 12 || 12}:${p2(d.getMinutes())} ${h < 12 ? 'ص' : 'م'}`; };
 
 function header(d, title) { d.zig().logo('حسابات المولدة').gap(2).band(title); }
 function subBlock(d, sub, ym, { noPrice = false } = {}) {
@@ -197,7 +201,6 @@ function subBlock(d, sub, ym, { noPrice = false } = {}) {
 function footer(d, note) {
   d.dash().text('شكرًا لتعاملكم معنا', { size: 23, weight: 800, align: 'center', lh: 1.4 });
   if (note) d.text(note, { size: 17, weight: 500, align: 'center', lh: 1.4 });
-  d.text(`طُبع في ${dateStr(Date.now())}  ${timeStr(Date.now())}`, { size: 16, weight: 500, align: 'center', lh: 1.4 });
   d.gap(2).text('حسابات المولدة - برمجة رضوان عبدالهادي', { size: 16, weight: 700, align: 'center', lh: 1.45 });
   d.zig().gap(4);
 }

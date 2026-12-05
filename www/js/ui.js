@@ -1,5 +1,5 @@
 // مكوّنات الواجهة المشتركة: أيقونات، نوافذ سفلية، إشعارات، أرقام
-import { esc, fmtNum, CUR } from './util.js';
+import { esc, fmtNum, normDigits, parseNum, amountWords, CUR } from './util.js';
 import { settings } from './store.js';
 import { sfx, haptic } from './fx.js';
 
@@ -61,7 +61,15 @@ export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24"
 
 /* ───────── الأرقام ───────── */
 // الأرقام لاتينية دائمًا؛ تُبقى الدالة لأن الشاشات تستدعيها
-export function applyDigits() {}
+// المبلغ بالحروف تحت كل حقل مبلغ (input[data-money]): يُحدَّث أثناء الكتابة، وعند فتح أي شاشة/نافذة (للقيم الجاهزة)
+export function refreshWords(inp) {
+  let el = inp.nextElementSibling;
+  if (!el || !el.classList.contains('words')) { el = document.createElement('small'); el.className = 'words'; el.setAttribute('aria-live', 'polite'); inp.insertAdjacentElement('afterend', el); }
+  const t = amountWords(parseNum(inp.value));
+  el.textContent = t; el.hidden = !t;
+}
+document.addEventListener('input', (e) => { const i = e.target; if (i && i.matches && i.matches('input[data-money]')) refreshWords(i); });
+export function applyDigits(root) { if (root && root.querySelectorAll) root.querySelectorAll('input[data-money]').forEach(refreshWords); }
 export const money = (n) => `${fmtNum(n)} ${CUR}`;
 export const moneyShort = (n) => {
   const a = Math.abs(n || 0);
@@ -83,7 +91,7 @@ export function toast(msg, opt = {}) {
   requestAnimationFrame(() => toastEl.classList.add('show'));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), opt.undo || opt.extra ? 2000 : 2400);
-  if (opt.undo && !opt.quiet) { haptic('light'); sfx.ok(); }
+  if (opt.snd) { haptic('light'); sfx[opt.snd](); } // صوت صريح: pay | cancel | added
 }
 
 /* ───────── إشعار داخلي بشكل إشعارات آيفون ───────── */
@@ -153,6 +161,42 @@ export function confirmBox({ title, text, ok = 'تأكيد', danger = false }) {
     wrap.querySelector('[data-yes]').onclick = () => fin(true);
     wrap.querySelector('[data-no]').onclick = () => fin(false);
     wrap.querySelector('.scrim').addEventListener('click', () => { if (!done) { done = true; resolve(false); } });
+  });
+}
+
+// تأكيد بمعادلة رياضية بسيطة للعمليات الخطرة (حذف مشترك): يرجع true عند الجواب الصحيح فقط
+export function mathBox({ title, text, ok = 'تأكيد' }) {
+  return new Promise((resolve) => {
+    let done = false; let ans = 0;
+    const wrap = openSheet(`
+      <h3 class="sh-title">${esc(title)}</h3>
+      ${text ? `<p class="muted pad-b">${esc(text)}</p>` : ''}
+      <div class="mathq"><span>أجب عن المعادلة للتأكيد</span><b id="mq" dir="ltr"></b></div>
+      <label class="field"><input id="ma" inputmode="numeric" autocomplete="off" placeholder="اكتب الجواب" enterkeyhint="done"></label>
+      <div class="btn-row">
+        <button class="btn danger grow" data-yes type="button">${esc(ok)}</button>
+        <button class="btn ghost grow" data-no type="button">إلغاء</button>
+      </div>`);
+    const q = wrap.querySelector('#mq'); const a = wrap.querySelector('#ma');
+    const rnd = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
+    const gen = () => {
+      const t = rnd(0, 2);
+      if (t === 0) { const x = rnd(11, 39); const y = rnd(4, 19); ans = x + y; q.textContent = `${x} + ${y} = ؟`; }
+      else if (t === 1) { const x = rnd(25, 60); const y = rnd(4, 19); ans = x - y; q.textContent = `${x} − ${y} = ؟`; }
+      else { const x = rnd(3, 9); const y = rnd(3, 9); ans = x * y; q.textContent = `${x} × ${y} = ؟`; }
+      a.value = '';
+    };
+    gen();
+    const fin = (v) => { if (done) return; done = true; closeSheet(); resolve(v); };
+    const check = () => {
+      if (parseInt(normDigits(a.value), 10) === ans) return fin(true);
+      haptic('warn'); toast('الجواب غير صحيح — هذه معادلة جديدة'); gen(); a.focus();
+    };
+    wrap.querySelector('[data-yes]').onclick = check;
+    wrap.querySelector('[data-no]').onclick = () => fin(false);
+    a.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); check(); } });
+    wrap.querySelector('.scrim').addEventListener('click', () => { if (!done) { done = true; resolve(false); } });
+    setTimeout(() => a.focus(), 320);
   });
 }
 

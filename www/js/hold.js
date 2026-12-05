@@ -8,7 +8,7 @@ const SLOP = 14;        // حركة الإصبع المسموحة بالبكسل
 const C = 2 * Math.PI * 52;
 
 export const hold = { active: false, justDone: 0 };
-let el = null; let st = null; let raf = 0; let lastTick = 0;
+let el = null; let st = null; let raf = 0;
 
 function ensure() {
   if (el) return el;
@@ -26,10 +26,7 @@ function frame() {
   if (!st) return;
   const p = Math.min(1, (performance.now() - st.t0) / HOLD_MS);
   if (!st.shown && performance.now() - st.t0 >= SHOW_AT) { st.shown = true; el.classList.add('on'); }
-  if (st.shown) {
-    setP(p);
-    if (performance.now() - lastTick > 110) { lastTick = performance.now(); sfx.tick(p); }
-  }
+  if (st.shown) setP(p);
   if (p >= 1) return finish();
   raf = requestAnimationFrame(frame);
 }
@@ -39,7 +36,8 @@ function finish() {
   cancelAnimationFrame(raf);
   el.classList.add('done');
   setP(1);
-  haptic('success'); sfx.ok();
+  haptic('success'); sfx.hush(900);
+  if (s.info.cancel) sfx.cancel(); else sfx.pay(); // عند ظهور ✓ مع الاهتزاز: صوت التسديد، أو صوت الإلغاء
   try { s.onDone(s.info); } catch (e) { /* لا شيء */ }
   setTimeout(() => { el.classList.remove('on', 'done', 'cancel'); setP(0); }, 520);
 }
@@ -64,7 +62,7 @@ export function initHold({ info, onDone }) {
     el.querySelector('.hold-ic').innerHTML = icon(i.cancel ? 'undo' : 'check');
     setP(0);
     st = { t0: performance.now(), x: e.clientX, y: e.clientY, info: i, onDone, shown: false };
-    hold.active = true; lastTick = 0;
+    hold.active = true;
     haptic('light');
     raf = requestAnimationFrame(frame);
   });

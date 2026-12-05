@@ -97,6 +97,9 @@ b { font-weight: 700; }
 .sec-h h2 { font-size: 16.5px; font-weight: 800; }
 .link { display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 700; font-size: 14px; padding: 6px 4px; }
 .link .ic { width: 17px; height: 17px; }
+.ct-link { margin: -6px 0 12px; }
+.two .ct-link { font-size: 12.5px; margin: 2px 0 0; padding: 4px 0; }
+.ct-list { margin-top: 10px; }
 .card { background: var(--surface); border-radius: var(--r); box-shadow: var(--sh); padding: 14px; margin-bottom: 12px; }
 .card.list { padding: 2px 14px; }
 .list > * + * { border-top: 1px solid var(--line); }
@@ -522,9 +525,6 @@ input.vol { width: 100%; height: 36px; accent-color: var(--primary); margin: 4px
 .prof b { font-size: 16px; line-height: 1.3; }
 .prof .you { color: var(--ink3); font-weight: 600; }
 .av.big { width: 52px; height: 52px; border-radius: 50%; font-size: 21px; }
-.av.img { padding: 0; overflow: hidden; border-radius: 50%; background: var(--surface2); }
-.av.img img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.av.img:not(.big) { width: 40px; height: 40px; }
 .chat-btn { position: relative; width: 44px; height: 44px; border-radius: 16px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); flex: none; transition: transform .1s; }
 .chat-btn:active { transform: scale(.92); }
 .chat-btn .badge { top: -4px; inset-inline-end: -4px; }
@@ -554,3 +554,30 @@ input.vol { width: 100%; height: 36px; accent-color: var(--primary); margin: 4px
 .rec-btn.on { background: var(--bad); box-shadow: 0 0 0 calc(6px + 22px * var(--lvl, 0)) color-mix(in srgb, var(--bad) 22%, transparent); transition: box-shadow .12s; }
 .rec-t { font-size: 26px; font-variant-numeric: tabular-nums; direction: ltr; }
 .prof .you { display: inline; margin-inline-start: 4px; }
+
+/* تأكيد بمعادلة رياضية */
+.mathq { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface2); border: 1.5px dashed var(--line); border-radius: 16px; padding: 14px 16px; margin-bottom: 12px; }
+.mathq span { font-size: 13px; font-weight: 700; color: var(--ink2); }
+.mathq b { font-size: 26px; letter-spacing: .5px; color: var(--ink); }
+
+/* بطاقة طلب حذف مشترك في الدردشة */
+.bub.req { min-width: 264px; max-width: 92%; padding: 12px 14px 8px; }
+.bub.req .req-h { display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: .85; }
+.bub.req .req-h .ic { width: 16px; height: 16px; }
+.bub.req .req-n { font-size: 17px; font-weight: 800; margin: 6px 0 2px; }
+.bub.req .req-loc { display: block; font-size: 12.5px; opacity: .75; }
+.bub.req .req-st { display: inline-flex; align-items: center; gap: 5px; margin: 8px 0 2px; padding: 4px 10px; border-radius: 99px; font-size: 12.5px; font-weight: 800; background: var(--warn-soft, #fff3d6); color: var(--warn, #b26a00); }
+.bub.req .req-st .ic { width: 15px; height: 15px; }
+.bub.req .req-st.done { background: var(--ok-soft); color: var(--ok); }
+.bub.req .req-st.rejected { background: var(--bad-soft, #fde3e3); color: var(--bad, #c62828); }
+.bub.req .req-btns { display: flex; gap: 8px; margin-top: 10px; }
+.bub.req .req-btns .btn { flex: 1; margin-top: 0; height: 42px; font-size: 14px; padding: 0 8px; white-space: nowrap; }
+
+/* المبلغ بالحروف تحت حقل المبلغ */
+.words { display: block; margin-top: 7px; font-size: 13.5px; font-weight: 700; line-height: 1.55; color: var(--primary); }
+.words[hidden] { display: none; }
+
+/* أيقونات الأشخاص (بدل الصور): دائرية، والرسم SVG يملأ الدائرة */
+.av.pic { padding: 0; overflow: hidden; border-radius: 50%; background: none; width: 40px; height: 40px; }
+.av.pic.big { width: 52px; height: 52px; }
+.av.pic svg { width: 100%; height: 100%; display: block; }
