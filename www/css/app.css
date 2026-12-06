@@ -728,3 +728,25 @@ html.locked body, html.cover body { background: #0A2342; }
   :root:not([data-theme="light"]) .srow.tn-red .chip { color: #FF7878; }
   :root:not([data-theme="light"]) .srow.tn-blue .chip { color: #8FB4FF; }
 }
+
+/* مبلغ المتبقي على المشترك في القائمة (يسار الصف) */
+.srow .rt { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.srow .rt .owe { font-size: 15.5px; font-weight: 800; color: var(--bad); font-variant-numeric: tabular-nums; direction: ltr; }
+.srow.tn-yellow .rt .owe { color: #8A5F00; } .srow.tn-blue .rt .owe { color: var(--c-blue); }
+:root[data-theme="dark"] .srow.tn-yellow .rt .owe { color: var(--c-yellow); } :root[data-theme="dark"] .srow.tn-blue .rt .owe { color: #8FB4FF; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .srow.tn-yellow .rt .owe { color: var(--c-yellow); } :root:not([data-theme="light"]) .srow.tn-blue .rt .owe { color: #8FB4FF; } }
+
+/* نافذة الدفع: كامل / غير كامل / خصم */
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px; background: var(--surface2); border-radius: 14px; margin-bottom: 12px; }
+.seg button { height: 40px; border-radius: 11px; font-weight: 800; font-size: 14.5px; color: var(--ink2); }
+.seg button.on { background: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(30, 84, 214, .28); }
+.field.mamps { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.field.mamps input { width: 90px; flex: none; text-align: center; }
+.field.mamps small { color: var(--ink3); font-weight: 600; margin-inline-start: 6px; }
+
+/* عدّاد الخصومات في الرئيسية */
+.disc-card { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 12px; }
+.disc-card .dc-ic { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--amber-soft); color: var(--warn); flex: none; }
+.disc-card small { display: block; font-size: 12px; color: var(--ink2); font-weight: 700; }
+.disc-card b { font-size: 17px; font-weight: 800; }
+.disc-card .dc-m { text-align: end; padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }

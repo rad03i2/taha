@@ -177,16 +177,17 @@ const shortId = (id) => String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6
 // الموقع في الوصل رموز فقط: «م ق . ف1 . كا شهاب» = مولدة قديمة · فيز 1 · كابينة شهاب (م + أول حرف من قديمة/جديدة، ف + رقم الفيز، كا = كابينة + اسمها الحقيقي)
 const genLabel = (gen) => {
   const n = String((gen && gen.name) || '').trim();
-  if (/قديم/.test(n)) return 'م ق';
-  if (/جديد/.test(n)) return 'م ج';
+  if (/قديم/.test(n)) return 'بورد ق';
+  if (/جديد/.test(n)) return 'بورد ج';
   const t = n.replace(/^ال/, '').replace(/^مولدة\s*/, '').replace(/^ال/, '').trim();
-  return t ? `م ${[...t][0]}` : 'م';
+  return t ? `بورد ${[...t][0]}` : 'بورد';
 };
 const phaseShort = (ph) => { const n = String((ph && ph.name) || '').trim(); const m = n.match(/\d+/); return m ? `ف${m[0]}` : n ? `ف ${n.replace(/^فيز\s*/, '')}` : ''; };
 const cabShort = (cab) => { if (!cab || cab.loose) return ''; const n = String(cab.name || '').replace(/^كابينة\s*/, '').trim(); return n ? `كا ${n}` : ''; };
 const locShort = (sub) => { const { gen, phase, cab } = S.pathOf(sub); return [genLabel(gen), phaseShort(phase), cabShort(cab)].filter(Boolean).join(' . '); };
 const monthNum = (ym) => { const { y, m } = ymParse(ym); return `${y} / شهر ${m}`; };
-const periodOf = (ym) => { const { y, m } = ymParse(ym); const last = new Date(y, m, 0).getDate(); return `من 1/${m}/${y} إلى ${last}/${m}/${y}`; };
+const dmyStr = (iso) => { const [y, m, d] = String(iso).split('-').map(Number); return `${d}/${m}/${y}`; };
+const periodOf = (ym) => { const p = S.periodOf(ym); return `من ${dmyStr(p.from)} إلى ${dmyStr(p.to)}`; }; // فترة التسعيرة المحددة أو الشهر كاملًا
 const dmy = (ts) => { const d = new Date(ts); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
 const hm = (ts) => { const d = new Date(ts); const h = d.getHours(); return `${h % 12 || 12}:${p2(d.getMinutes())} ${h < 12 ? 'ص' : 'م'}`; };
 
@@ -196,7 +197,7 @@ function subBlock(d, sub, ym, { noPrice = false } = {}) {
   d.text(sub.name, { size: 28, weight: 800, lh: 1.3 });
   d.gap(2);
   d.row('الموقع', locShort(sub), { size: 21, vsize: 22 });
-  d.row('الأمبيرات', sub.ampMode ? S.ampLabel(sub) : fmtNum(sub.amps), { size: 21, vsize: sub.ampMode ? 21 : 24 });
+  d.row('الأمبيرات', sub.ampMode ? S.ampLabel(sub) : fmtNum(S.ampsFor(sub, ym)), { size: 21, vsize: sub.ampMode ? 21 : 24 });
   if (!noPrice) { const pr = S.priceFor(ym || ymNow(), gen && gen.id); d.row('سعر الأمبير', pr > 0 ? money(pr) : 'غير محدد', { size: 20, vw: 800 }); }
   if (sub.phone) d.row('الهاتف', sub.phone, { size: 20 });
   return gen;
@@ -225,10 +226,10 @@ function multiMonths(d, sub, rc, items) {
   let remSum = 0;
   for (const it of items) {
     const r = S.recAny(sub.id, it.ym); const due = r ? r.due || 0 : S.dueOf(sub, it.ym);
-    const pr = S.priceFor(it.ym, gen && gen.id) || (sub.amps ? Math.round(due / sub.amps) : 0);
+    const pr = S.priceFor(it.ym, gen && gen.id) || (S.ampsFor(sub, it.ym) ? Math.round(due / S.ampsFor(sub, it.ym)) : 0);
     const rem = Math.max(0, due - paidUpTo(sub.id, it.ym, rc.at));
     d.font(800, 19); x.textAlign = 'right'; x.fillText(monthNum(it.ym), W - M, d.y + 20);
-    x.direction = 'ltr'; d.font(700, 19); x.textAlign = 'right'; x.fillText(fmtNum(sub.amps), 205, d.y + 20); x.fillText(fmtNum(pr), 150, d.y + 20);
+    x.direction = 'ltr'; d.font(700, 19); x.textAlign = 'right'; x.fillText(fmtNum(S.ampsFor(sub, it.ym)), 205, d.y + 20); x.fillText(fmtNum(pr), 150, d.y + 20);
     d.font(800, 20); x.textAlign = 'left'; x.fillText(fmtNum(Math.abs(it.amount)), M, d.y + 20); x.direction = 'rtl';
     d.y += 28;
     if (rem > 0) { remSum += rem; d.text(`ناقص — المتبقي ${money(rem)}`, { size: 16, weight: 700, lh: 1.3 }); }
@@ -236,6 +237,7 @@ function multiMonths(d, sub, rc, items) {
   }
   d.solid(2, 4);
   if (rc.credit) d.row('خُصم من «له علينا»', money(rc.credit), { size: 20, vw: 800 });
+  if (rc.disc) d.row('خصم (مسامحة)', money(rc.disc), { size: 20, vw: 800 });
   d.amount('المبلغ الكلي المستلم', Math.abs(rc.amount));
   if (remSum > 0) d.row('المتبقي على هذه الأشهر', money(remSum), { size: 20, vw: 800 });
 }
@@ -265,7 +267,7 @@ export function payReceiptDoc(rc, { color = false } = {}) {
     d.row(cancel ? 'المبلغ الملغى' : 'المبلغ المستقطع', money(Math.abs(it.amount)), { size: 20, vw: 800 });
     d.row('المتبقي', money(rem), { size: 20, vw: 800 });
   }
-  if (!multi) { d.solid(2, 4); if (rc.credit) d.row(cancel ? 'أُعيد إلى «له علينا»' : 'خُصم من «له علينا»', money(rc.credit), { size: 20, vw: 800 }); d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount)); }
+  if (!multi) { d.solid(2, 4); if (rc.credit) d.row(cancel ? 'أُعيد إلى «له علينا»' : 'خُصم من «له علينا»', money(rc.credit), { size: 20, vw: 800 }); if (rc.disc) d.row(cancel ? 'أُلغي الخصم' : 'خصم (مسامحة)', money(rc.disc), { size: 20, vw: 800 }); d.amount(cancel ? 'المبلغ الملغى' : 'المبلغ المستلم', Math.abs(rc.amount)); }
   footer(d, 'يُحتفظ بهذا الوصل لإثبات الدفع');
   return d.done();
 }

@@ -54,6 +54,16 @@ const monthSel = (ym, day) => {
     <label><small>السنة</small><select name="sy">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></label></div>`;
 };
 
+// تاريخ حر (يوم/شهر/سنة) من نص YYYY-MM-DD
+const dateSel = (pre, iso) => {
+  const [y, m, d] = String(iso).split('-').map(Number); const cy = new Date().getFullYear();
+  const years = []; for (let i = cy - 4; i <= cy + 2; i++) years.push(i);
+  return `<div class="three"><label><small>اليوم</small><select name="${pre}d">${Array.from({ length: 31 }, (_, i) => i + 1).map((n) => `<option ${n === d ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label><small>الشهر</small><select name="${pre}m">${MONTHS.map((n, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>شهر ${i + 1}</option>`).join('')}</select></label>
+    <label><small>السنة</small><select name="${pre}y">${years.map((yy) => `<option ${yy === y ? 'selected' : ''}>${yy}</option>`).join('')}</select></label></div>`;
+};
+const readDate = (fd, pre) => { const y = +fd.get(pre + 'y'); const m = +fd.get(pre + 'm'); const d = Math.min(+fd.get(pre + 'd'), new Date(y, m, 0).getDate()); return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
+
 export function subSheet({ cabinetId, connectionId, subId } = {}) {
   const I = S.ix();
   const sub = subId ? I.sub.get(subId) : null;
@@ -214,15 +224,18 @@ export function paySheet(subId, preYm) {
     <h3 class="sh-title">تسجيل دفعة</h3>
     <div class="who">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><small>${fmtNum(s.amps)} أمبير${due ? ' · ' + money(due) + ' شهريًا' : ''}</small></div></div>
     ${noPrice.length ? `<div class="banner warn">${icon('alert')}<span>${noPrice.length} ${noPrice.length > 2 ? 'أشهر' : 'شهر'} ليس لها تسعيرة محددة فلا يمكن تسديدها (تظهر معطّلة). ${SY.isManager() ? 'حدّدها من «المزيد ← التسعيرات».' : 'راجع المدير ليحددها.'}</span></div>` : ''}
-    ${hasBillable ? `<label class="field"><span>المبلغ المستلم (${CUR})</span><input name="amount" id="pay-amt" data-money inputmode="decimal" autocomplete="off"></label>
-    <p class="hint" style="margin-top:-6px">يُوزَّع المبلغ تلقائيًا على الأشهر بالترتيب. ما لا يكفي شهرًا كاملًا يُسجَّل ناقصًا ويبقى باقيه مطلوبًا.</p>
+    ${hasBillable ? `<input type="hidden" name="mode" value="full"><div class="seg" role="tablist"><button type="button" class="on" data-mode="full">كامل</button><button type="button" data-mode="part">غير كامل</button><button type="button" data-mode="disc">خصم</button></div>
+    <label class="field"><span id="pay-amt-l">المبلغ المستلم (${CUR})</span><input name="amount" id="pay-amt" data-money inputmode="decimal" autocomplete="off" readonly></label>
+    <label class="field" id="disc-f" hidden><span>المبلغ المخصوم (${CUR}) — مسامحة لا تُسجَّل دينًا</span><input name="disc" id="pay-disc" data-money inputmode="decimal" autocomplete="off"></label>
+    <p class="hint" id="mode-hint" style="margin-top:-6px"></p>
     ${credit > 0 ? `<label class="permrow credit-row" style="border-top:0"><input type="checkbox" name="usecr" checked><span class="sw"></span><div class="grow"><b class="blue">خصم «له علينا» ${money(credit)}</b><small>يُكمل نقص المبلغ المستلم ويُخصم من رصيده</small></div></label>` : ''}` : ''}
     <div class="field"><span>الأشهر المشمولة</span>
       <div class="mchips">${months.map(chip).join('')}</div>
       ${unpaid.filter(billable).length > 1 ? `<button type="button" class="link" data-all>تحديد كل المتأخر (${unpaid.filter(billable).length})</button>` : ''}
     </div>
     ${hasBillable ? `<div class="total"><span id="pay-rest-l">المطلوب للأشهر المحددة</span><b id="pay-total">${money(due)}</b></div>` : ''}
-    <button class="btn primary block lg" type="submit" ${hasBillable ? '' : 'disabled'}>${icon('check')}تسجيل الدفعة</button>
+    ${hasBillable && unpaid.length && !s.ampMode && SY.can('subs') ? `<details class="adv"><summary>${icon('bolt')}تعديل أمبيرات الأشهر</summary><p class="hint">لكل شهر عدد أمبيراته (يغيّر مستحق ذلك الشهر فقط).</p>${unpaid.filter(billable).map((m) => `<label class="field mamps"><span>${esc(ymLabel(m))} <small data-mdue="${m}">${money(S.monthDue(s, m))}</small></span><input data-mamps="${m}" inputmode="decimal" value="${S.ampsFor(s, m)}" autocomplete="off"></label>`).join('')}</details>` : ''}
+    <button class="btn primary block lg" type="submit" ${hasBillable ? '' : 'disabled'}>${icon('check')}${autoWillPrint() ? 'تسجيل وطباعة' : 'تسجيل الدفعة'}</button>
   </form>`, {
     onMount: (el) => {
       const form = el.querySelector('form');
@@ -231,17 +244,19 @@ export function paySheet(subId, preYm) {
       const checked = () => boxes().filter((i) => i.checked).map((i) => i.value);
       const need = () => S.totalRemain(subId, checked());
       const useCr = () => !!(form.elements.usecr && form.elements.usecr.checked);
-      const cashNeed = () => Math.max(0, need() - (useCr() ? credit : 0));
+      let mode = 'full';
+      const discV = () => (mode === 'disc' ? Math.min(Math.max(0, parseNum(form.elements.disc.value)), need()) : 0);
+      const cashNeed = () => Math.max(0, need() - (useCr() ? credit : 0) - discV());
       const show = () => {
         const n = checked().length;
         form.querySelector('button[type=submit]').disabled = !n;
         if (!amt) return;
         const total = need(); const got = parseNum(amt.value);
-        const cu = useCr() ? Math.min(credit, Math.max(0, total - got)) : 0; // ما سيُخصم من «له علينا»
+        const dv = discV(); const cu = useCr() ? Math.min(credit, Math.max(0, total - got - dv)) : 0; // ما سيُخصم من «له علينا»
         const L = el.querySelector('#pay-rest-l'); const T = el.querySelector('#pay-total');
-        if ((got > 0 || cu > 0) && got + cu < total) { L.textContent = 'سيتبقى عليه'; T.textContent = `${fmtNum(total - got - cu)} ${CUR}`; T.className = 'bad'; }
-        else if (got > total) { L.textContent = 'المبلغ أكبر من كل الأشهر المتاحة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = 'bad'; }
-        else { L.textContent = cu > 0 ? `المطلوب (منه ${fmtNum(cu)} من «له علينا»)` : 'المطلوب للأشهر المحددة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = ''; }
+        if ((got > 0 || cu > 0 || dv > 0) && got + cu + dv < total) { L.textContent = 'سيتبقى عليه'; T.textContent = `${fmtNum(total - got - cu - dv)} ${CUR}`; T.className = 'bad'; }
+        else if (got + dv > total) { L.textContent = 'المبلغ أكبر من كل الأشهر المتاحة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = 'bad'; }
+        else { L.textContent = cu > 0 || dv > 0 ? `المطلوب${cu > 0 ? ` (منه ${fmtNum(cu)} من «له علينا»)` : ''}${dv > 0 ? ` (خصم ${fmtNum(dv)})` : ''}` : 'المطلوب للأشهر المحددة'; T.textContent = `${fmtNum(total)} ${CUR}`; T.className = ''; }
       };
       // توزيع المبلغ: نحدّد الأشهر بالترتيب (المتأخر أولًا ثم المقدّم) حتى يُستنفد المبلغ
       const autoFill = (amount) => {
@@ -251,7 +266,23 @@ export function paySheet(subId, preYm) {
       };
       const reset = () => { if (amt) { amt.value = cashNeed() || ''; refreshWords(amt); } show(); };
       form.addEventListener('change', (e) => { if (e.target.name === 'ym' || e.target.name === 'usecr') reset(); });
-      if (amt) amt.addEventListener('input', () => { const v = parseNum(amt.value); if (v > 0) autoFill(v); show(); });
+      if (amt) amt.addEventListener('input', () => { if (mode !== 'part') return; const v = parseNum(amt.value); if (v > 0) autoFill(v); show(); });
+      const HINT = { full: 'يُسدَّد كامل المطلوب للأشهر المحددة ويُطبع الوصل.', part: 'اكتب المبلغ المستلم فقط، والباقي يبقى دينًا عليه (يظهر في متأخراته).', disc: 'اكتب المبلغ المخصوم: يُسدَّد الباقي ويُغلق الشهر بلا دين، ويُجمع الخصم في الرئيسية.' };
+      const setMode = (m) => {
+        mode = m; form.elements.mode.value = m;
+        form.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+        form.querySelector('#disc-f').hidden = m !== 'disc'; if (m !== 'disc') form.elements.disc.value = '';
+        amt.readOnly = m !== 'part'; form.querySelector('#mode-hint').textContent = HINT[m];
+        reset(); if (m === 'part') amt.focus(); else if (m === 'disc') form.elements.disc.focus();
+      };
+      form.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+      if (form.elements.disc) form.elements.disc.addEventListener('input', () => reset());
+      form.querySelectorAll('[data-mamps]').forEach((i) => { i.addEventListener('change', () => {
+        const v = parseNum(i.value); const ym = i.dataset.mamps;
+        if (v > 0) S.setMonthAmps(subId, ym, v);
+        i.value = S.ampsFor(s, ym); const d = form.querySelector(`[data-mdue="${ym}"]`); if (d) d.textContent = money(S.monthDue(s, ym)); reset();
+      }); });
+      if (amt) form.querySelector('#mode-hint').textContent = HINT.full;
       const all = form.querySelector('[data-all]');
       if (all) all.onclick = () => { unpaid.filter(billable).forEach((m) => { form.querySelector(`input[value="${m}"]`).checked = true; }); reset(); };
       reset();
@@ -267,12 +298,15 @@ forms.pay = (fd, form) => {
   const total = S.totalRemain(id, yms);
   const amount = parseNum(fd.get('amount'));
   const useCr = fd.get('usecr') !== null;
-  if (!(amount > 0) && !(useCr && S.creditOf(id) >= total && total > 0)) return toast('اكتب المبلغ المستلم');
-  if (amount > total) return toast(`المبلغ أكبر من المطلوب لكل الأشهر المتاحة (${fmtNum(total)})`);
-  const r = S.payAmount(id, yms, amount, useCr);
+  const disc = fd.get('mode') === 'disc' ? parseNum(fd.get('disc')) : 0;
+  if (fd.get('mode') === 'disc' && !(disc > 0)) return toast('اكتب المبلغ المخصوم');
+  if (disc > total) return toast(`الخصم أكبر من المطلوب (${fmtNum(total)})`);
+  if (!(amount > 0) && !((useCr ? S.creditOf(id) : 0) + disc >= total && total > 0)) return toast('اكتب المبلغ المستلم');
+  if (amount + disc > total) return toast(`المبلغ أكبر من المطلوب لكل الأشهر المتاحة (${fmtNum(total)})`);
+  const r = S.payAmount(id, yms, amount, useCr, disc);
   if (!r) return toast(noPriceMsg(yms[0]));
   closeSheet();
-  const cn = r.credit ? ` + له علينا ${fmtNum(r.credit)}` : '';
+  const cn = (r.credit ? ` + له علينا ${fmtNum(r.credit)}` : '') + (r.disc ? ` + خصم ${fmtNum(r.disc)}` : '');
   toast(r.short ? `استلمت ${fmtNum(r.total)}${cn} — يتبقى ${fmtNum(r.short)}` : `تم استلام ${fmtNum(r.total)}${cn} — ${sub.name}`, { undo: () => S.restoreRecords(r.prev), extra: printExtra(r.receipt.id, autoWillPrint()), snd: 'pay' });
   autoPrintReceipt(r.receipt.id); // وصل واحد لكل الأشهر، بنفس مسار بقية التسديدات
 };
@@ -441,12 +475,13 @@ forms.conn = (fd, form) => {
 /* ───────── التسعيرات ───────── */
 export function priceSheet(ym) {
   const own = S.priceOwn(ym); const cur = S.priceFor(ym); const prevP = S.priceFor(ymAdd(ym, -1));
-  const gens = S.generators();
+  const gens = S.generators(); const per = S.periodOf(ym);
   const w = openSheet(`<form data-form="price" data-ym="${ym}">
     <h3 class="sh-title">تسعيرة ${esc(ymLabel(ym))}</h3>
     <label class="field"><span>سعر الأمبير الواحد (${CUR})</span><input name="price" data-money inputmode="decimal" value="${cur > 0 ? cur : ''}" placeholder="${prevP > 0 ? `الشهر السابق: ${fmtNum(prevP)}` : 'مثال: 9000'}" autocomplete="off" autofocus required></label>
     ${gens.length > 1 ? `<details class="adv"><summary>${icon('gen')}سعر خاص لمولدة معينة (اختياري)</summary>
       ${gens.map((g) => `<label class="field"><span>${esc(g.name)}</span><input name="g_${g.id}" data-money inputmode="decimal" value="${own?.byGen?.[g.id] > 0 ? own.byGen[g.id] : ''}" placeholder="اتركه فارغًا لاستعمال السعر العام" autocomplete="off"></label>`).join('')}</details>` : ''}
+    <div class="field"><span>فترة التسعيرة (تُطبع في الوصل)</span><small class="muted sm">من تاريخ</small>${dateSel('f', per.from)}<small class="muted sm">إلى تاريخ</small>${dateSel('t', per.to)}</div>
     <p class="hint">كل شهر يُحدَّد سعره يدويًا ولا يرث من غيره. التسديدات المسجّلة سابقًا لا تتغير.</p>
     <button class="btn primary block lg" type="submit">${icon('check')}حفظ التسعيرة</button>
     ${own ? `<button class="btn danger-ghost block" type="button" data-act="price-clear" data-ym="${ym}" data-close="1">إزالة التحديد (يرجع للموروث)</button>` : ''}
@@ -458,7 +493,11 @@ forms.price = (fd, form) => {
   if (!(price > 0)) return toast('اكتب سعر الأمبير');
   const byGen = {};
   S.generators().forEach((g) => { const v = parseNum(fd.get('g_' + g.id)); if (v > 0) byGen[g.id] = v; });
-  S.setPrice(form.dataset.ym, price, byGen);
+  const from = readDate(fd, 'f'); const to = readDate(fd, 't');
+  if (to < from) return toast('تاريخ النهاية قبل تاريخ البداية');
+  const { y: py, m: pm } = ymParse(form.dataset.ym); const q2 = (n) => String(n).padStart(2, '0');
+  const dflt = from === `${py}-${q2(pm)}-01` && to === `${py}-${q2(pm)}-${q2(new Date(py, pm, 0).getDate())}`; // الشهر كاملًا = بلا فترة مخصصة
+  S.setPrice(form.dataset.ym, price, byGen, dflt ? '' : from, dflt ? '' : to);
   closeSheet(); toast(`تم حفظ تسعيرة ${ymLabel(form.dataset.ym)}`);
 };
 

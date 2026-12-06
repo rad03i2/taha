@@ -1,7 +1,7 @@
 // المخزن: كل البيانات في الذاكرة + حفظ تلقائي في IndexedDB.
 // كل سجل له id فريد وتاريخ تعديل وعلامة حذف ناعم، ليصلح للمزامنة السحابية لاحقًا.
 import { leastUsedIcon } from './avatars.js';
-import { uid, ymNow, ymIdx, ymRange, normDigits, parseNum, fmtNum, shortGen, shortPhase, CUR } from './util.js';
+import { uid, ymNow, ymIdx, ymRange, ymParse, normDigits, parseNum, fmtNum, shortGen, shortPhase, CUR } from './util.js';
 
 const fmtMoney = (n) => `${fmtNum(n)} ${CUR}`;
 
@@ -217,11 +217,11 @@ export function priceFor(ym, genId) {
 }
 export const priceOwn = (ym) => ix().pmap.get(ym) || null;
 export const priceOfGen = (genId, ym = ymNow()) => priceFor(ym, genId);
-export function setPrice(ym, price, byGen = {}) {
+export function setPrice(ym, price, byGen = {}, from = '', to = '') {
   const clean = {};
   for (const [g, v] of Object.entries(byGen)) if (v > 0) clean[g] = v;
   const cur = db.prices.find((p) => p.ym === ym);
-  const patch = { ym, price, byGen: clean, deleted: false };
+  const patch = { ym, price, byGen: clean, from: from || '', to: to || '', deleted: false };
   if (cur) { Object.assign(cur, patch); stamp(cur); } else { db.prices.push(stamp({ id: `p-${ym}`, createdAt: Date.now(), createdBy: db.settings.user || '', ...patch })); }
   logAct(`تسعيرة ${ym}: ${price}`, null, 'price');
   changed();
@@ -231,7 +231,27 @@ export function clearPrice(ym) {
   if (!cur) return;
   cur.deleted = true; stamp(cur); logAct(`إلغاء تسعيرة ${ym}`, null, 'price'); changed();
 }
-export const dueOf = (sub, ym = ymNow()) => Math.round((sub.amps || 0) * priceFor(ym, pathOf(sub).gen?.id));
+// فترة التسعيرة المعروضة في الوصل (من تاريخ إلى تاريخ، صيغة YYYY-MM-DD): المحددة يدويًا أو الشهر كاملًا
+export function periodOf(ym) {
+  const p = ix().pmap.get(ym); const { y, m } = ymParse(ym); const q = (n) => String(n).padStart(2, '0');
+  if (p && p.from && p.to) return { from: p.from, to: p.to, custom: true };
+  return { from: `${y}-${q(m)}-01`, to: `${y}-${q(m)}-${q(new Date(y, m, 0).getDate())}`, custom: false };
+}
+// أمبيرات المشترك في شهر معيّن: المعدَّلة لذلك الشهر وحده (ampsBy) وإلا الأمبيرات الحالية
+export const ampsFor = (sub, ym) => { const a = sub.ampsBy && ym ? sub.ampsBy[ym] : 0; return a > 0 ? a : sub.amps || 0; };
+export const dueOf = (sub, ym = ymNow()) => Math.round(ampsFor(sub, ym) * priceFor(ym, pathOf(sub).gen?.id));
+// تعديل أمبيرات شهر واحد فقط (للأشهر غير المسددة أو الناقصة) وإعادة حساب مستحقه
+export function setMonthAmps(subId, ym, amps) {
+  const sub = ix().sub.get(subId); if (!sub || !(amps > 0) || ampsFor(sub, ym) === amps) return false;
+  const k = `${subId}|${ym}`; const r = db.records[k]; const cur = r && !r.deleted ? r : null;
+  if (cur && (cur.paid || 0) >= (cur.due || 0)) return false; // الشهر المسدد لا يُعدَّل
+  const from = ampsFor(sub, ym);
+  upd('subscribers', subId, { ampsBy: { ...(sub.ampsBy || {}), [ym]: amps } });
+  if (cur) { cur.due = Math.round(amps * priceFor(ym, pathOf(sub).gen?.id)); cur.updatedAt = Date.now(); }
+  logAct(`أمبيرات شهر ${ym} لـ ${sub.name}: من ${fmtNum(from)} إلى ${fmtNum(amps)}`, subId, 'sub');
+  changed();
+  return true;
+}
 
 export function rec(subId, ym) {
   const r = db.records[`${subId}|${ym}`];
@@ -391,15 +411,16 @@ export function totalRemain(subId, yms) {
 export const creditOf = (subId) => Math.max(0, -manualBalance(subId));
 // تسديد مبلغ (كامل أو ناقص) يُوزَّع على الأشهر بالترتيب، ويُسجَّل إيصال بالمستلم والوقت.
 // useCredit: يُكمَّل نقص المبلغ من رصيد «له علينا» (المستلم 31 + له علينا 5 = شهر 36) ويُحمل خصمه في الوصل نفسه (credit) فيقلّ رصيد له علينا.
-export function payAmount(subId, yms, amount, useCredit = false) {
+export function payAmount(subId, yms, amount, useCredit = false, discount = 0) {
   const sub = ix().sub.get(subId);
   if (!sub) return null;
   const list = [...new Set(yms)].sort();
   const cash = Math.max(0, Math.round(amount));
   const needOf = (ym) => { const cur = rec(subId, ym); const due = cur ? cur.due || 0 : dueOf(sub, ym); return { cur, due, need: Math.max(0, due - (cur ? cur.paid || 0 : 0)) }; };
   const needTotal = list.reduce((t, ym) => { const n = needOf(ym); return n.due > 0 ? t + n.need : t; }, 0);
-  const crUse = useCredit ? Math.min(creditOf(subId), Math.max(0, needTotal - cash)) : 0;
-  let left = cash + crUse; let crLeft = crUse;
+  const disc = Math.min(Math.max(0, Math.round(discount)), Math.max(0, needTotal - cash)); // الخصم مسامحة: يُغلق الشهر ولا يُسجَّل دينًا
+  const crUse = useCredit ? Math.min(creditOf(subId), Math.max(0, needTotal - cash - disc)) : 0;
+  let left = cash + crUse + disc; let crLeft = crUse; let dcLeft = disc;
   const prev = {}; const items = []; const t = Date.now(); const by = db.settings.user || '';
   for (const ym of list) {
     const k = `${subId}|${ym}`;
@@ -407,22 +428,23 @@ export function payAmount(subId, yms, amount, useCredit = false) {
     const already = cur ? cur.paid || 0 : 0;
     if (due <= 0 || left <= 0 || need <= 0) continue; // شهر بلا تسعيرة (أو مسدد) لا يُسدَّد
     const take = Math.min(left, need);
-    const cr = Math.min(crLeft, take);
+    const cr = Math.min(crLeft, take); const dc = Math.min(dcLeft, take - cr);
     prev[k] = db.records[k] ? { ...db.records[k] } : null;
-    db.records[k] = { id: k, subId, ym, due, paid: already + take, at: t, by, updatedAt: t, deleted: false, ...(cur && cur.cr || cr ? { cr: (cur ? cur.cr || 0 : 0) + cr } : {}) };
-    items.push(cr ? { ym, amount: take, cr } : { ym, amount: take });
-    left -= take; crLeft -= cr;
+    db.records[k] = { id: k, subId, ym, due, paid: already + take, at: t, by, updatedAt: t, deleted: false, ...(cur && cur.cr || cr ? { cr: (cur ? cur.cr || 0 : 0) + cr } : {}), ...(cur && cur.dc || dc ? { dc: (cur ? cur.dc || 0 : 0) + dc } : {}) };
+    items.push({ ym, amount: take, ...(cr ? { cr } : {}), ...(dc ? { dc } : {}) });
+    left -= take; crLeft -= cr; dcLeft -= dc;
   }
   if (!items.length) return null;
   const taken = items.reduce((a, b) => a + b.amount, 0);
   const crUsed = items.reduce((a, b) => a + (b.cr || 0), 0);
-  const total = taken - crUsed; // المبلغ المستلم نقدًا فقط
-  const r = add('receipts', { subId, kind: 'pay', amount: total, items, at: t, ...(crUsed ? { credit: crUsed } : {}) });
+  const dcUsed = items.reduce((a, b) => a + (b.dc || 0), 0);
+  const total = taken - crUsed - dcUsed; // المبلغ المستلم نقدًا فقط
+  const r = add('receipts', { subId, kind: 'pay', amount: total, items, at: t, ...(crUsed ? { credit: crUsed } : {}), ...(dcUsed ? { disc: dcUsed } : {}) });
   prev.__receipt = r.id;
   const short = Math.max(0, remainOfList(sub, list));
-  logAct(`${total > 0 ? `استلام ${fmtMoney(total)} من ${sub.name}` : `تسديد من رصيد «له علينا» — ${sub.name}`}${crUsed ? `${total > 0 ? ' + ' : ' '}خصم له علينا ${fmtMoney(crUsed)}` : ''}${short ? ` (يتبقى ${fmtMoney(short)})` : ''}`, subId, 'pay', r.id);
+  logAct(`${total > 0 ? `استلام ${fmtMoney(total)} من ${sub.name}` : `تسديد من رصيد «له علينا» — ${sub.name}`}${crUsed ? `${total > 0 ? ' + ' : ' '}خصم له علينا ${fmtMoney(crUsed)}` : ''}${dcUsed ? ` (خصم مسامحة ${fmtMoney(dcUsed)})` : ''}${short ? ` (يتبقى ${fmtMoney(short)})` : ''}`, subId, 'pay', r.id);
   changed();
-  return { prev, receipt: r, total, credit: crUsed, short };
+  return { prev, receipt: r, total, credit: crUsed, disc: dcUsed, short };
 }
 const remainOfList = (sub, list) => list.reduce((t, m) => t + remainOf(sub, m), 0);
 // تسديد كامل المتبقي للأشهر: إن كان للمشترك «له علينا» يُخصم منه تلقائيًا فيُستلم الباقي فقط
@@ -433,7 +455,7 @@ export function payMonths(subId, yms) {
 // ملخّص ما جرى في تسديد (لنص التوست): المستلم نقدًا والمخصوم من «له علينا»
 export function payInfo(prev) {
   const rc = prev && db.receipts.find((x) => x.id === prev.__receipt);
-  return rc ? { cash: rc.amount, credit: rc.credit || 0 } : { cash: 0, credit: 0 };
+  return rc ? { cash: rc.amount, credit: rc.credit || 0, disc: rc.disc || 0 } : { cash: 0, credit: 0, disc: 0 };
 }
 export function unpayMonth(subId, ym) {
   const k = `${subId}|${ym}`;
@@ -442,7 +464,8 @@ export function unpayMonth(subId, ym) {
   const prev = { [k]: { ...r } };
   r.deleted = true; r.updatedAt = Date.now(); r.cx = { by: db.settings.user || '', at: r.updatedAt };
   const cr = Math.min(r.cr || 0, r.paid || 0); // ما سُدِّد من «له علينا» يعود إلى رصيد المشترك
-  const rc = add('receipts', { subId, kind: 'cancel', amount: -((r.paid || 0) - cr), items: [{ ym, amount: -(r.paid || 0) }], at: Date.now(), ...(cr ? { credit: cr } : {}) });
+  const dc = Math.min(r.dc || 0, (r.paid || 0) - cr); // الخصم يُلغى مع الشهر
+  const rc = add('receipts', { subId, kind: 'cancel', amount: -((r.paid || 0) - cr - dc), items: [{ ym, amount: -(r.paid || 0) }], at: Date.now(), ...(cr ? { credit: cr } : {}), ...(dc ? { disc: dc } : {}) });
   prev.__receipt = rc.id;
   logAct(`إلغاء تسديد شهر ${ym} — ${ix().sub.get(subId)?.name || ''}${cr ? ` (يعود له علينا ${fmtMoney(cr)})` : ''}`, subId, 'cancel', rc.id);
   changed();
@@ -476,6 +499,12 @@ export function addParty(name) { const p = add('parties', { name }); logAct(`ق�
 export const parties = () => live('parties').sort((a, b) => a.createdAt - b.createdAt);
 export const ledgerOf = (partyId) => live('ledger').filter((e) => e.partyId === partyId).sort((a, b) => b.at - a.at);
 export const partyBalance = (partyId) => ledgerOf(partyId).reduce((t, e) => t + (e.kind === 'owe' ? e.amount : e.kind === 'out' ? -e.amount : 0), 0);
+// مجموع الخصومات (مسامحات التسديد): الإجمالي والشهر المحدد
+export function discountReport(ym = ymNow()) {
+  let total = 0; let month = 0;
+  for (const r of live('receipts')) { const d = r.disc || 0; if (!d) continue; const v = r.kind === 'cancel' ? -d : d; total += v; if (ymFromTs(r.at) === ym) month += v; }
+  return { total, month };
+}
 const ymFromTs = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 export function monthReport(ym) {
   const receipts = live('receipts').filter((r) => ymFromTs(r.at) === ym);
@@ -510,10 +539,11 @@ export function voidReceipt(id) {
     const paid = Math.max(0, (cur.paid || 0) - it.amount);
     if (paid <= 0) { cur.paid = 0; cur.deleted = true; cur.cx = { by: db.settings.user || '', at: t }; } else cur.paid = paid;
     if (it.cr) cur.cr = Math.max(0, (cur.cr || 0) - it.cr);
+    if (it.dc) cur.dc = Math.max(0, (cur.dc || 0) - it.dc);
     cur.updatedAt = t; items.push({ ym: it.ym, amount: -it.amount });
   }
   rc.voided = true; rc.updatedAt = t;
-  const c = add('receipts', { subId: rc.subId, kind: 'cancel', amount: -rc.amount, items, at: t, ref: rc.id, ...(rc.credit ? { credit: rc.credit } : {}) });
+  const c = add('receipts', { subId: rc.subId, kind: 'cancel', amount: -rc.amount, items, at: t, ref: rc.id, ...(rc.credit ? { credit: rc.credit } : {}), ...(rc.disc ? { disc: rc.disc } : {}) });
   prev.__receipt = c.id; prev.__void = rc.id;
   logAct(`إلغاء وصل استلام ${fmtMoney(rc.amount)} — ${ix().sub.get(rc.subId)?.name || ''}`, rc.subId, 'cancel', c.id);
   changed();

@@ -103,6 +103,7 @@ export function home() {
   const ym = ui.ym;
   const st = S.stats(S.allSubs(), ym);
   const pct = st.expected ? st.collected / st.expected : 0;
+  const dsc = S.discountReport(ym);
   const hero = `
   <div class="hero">
     <div class="ymsw">
@@ -120,6 +121,7 @@ export function home() {
   const html = appbar({ title: 'حسابات المولدة', back: false, actions: abBtn('search', 'search', 'بحث') + bellBtn(), extra: hero }) + `
   <main class="body">
     ${noPriceBanner()}
+    <div class="card disc-card"><div class="dc-ic">${icon('tag')}</div><div class="grow"><small>إجمالي الخصومات</small><b>${money(dsc.total)}</b></div><div class="dc-m"><small>${esc(ymLabel(ym))}</small><b>${money(dsc.month)}</b></div></div>
     ${secH('المولدات', `<button class="link" data-act="add-gen">${icon('plus')}مولدة جديدة</button>`)}
     ${gens.map((g) => genCard(g, ym)).join('')}
     ${secH('إجراءات سريعة')}
@@ -188,7 +190,7 @@ const matchQ = (sub, conn, q) => {
   const n = normDigits(q).trim();
   return sub.name.includes(q.trim()) || (/^\d+$/.test(n) && String(conn.no) === n);
 };
-const passFilter = (sub, f) => f === 'all' || S.statusOf(sub).k === f;
+const passFilter = (sub, f) => f === 'all' || (f === 'free' || f === 'none' ? sub.ampMode === f : S.statusOf(sub).k === f);
 
 export function connCard(conn, subs) {
   const st = conn.state && conn.state !== 'ok' ? `<span class="chip warn sm">${CONN_STATES[conn.state]}</span>` : '';
@@ -208,11 +210,11 @@ export function subRow(s, quick = false, path = false) {
   const pay = quick && st.k !== 'off' && st.k !== 'free'
     ? (st.k === 'paid' ? `<span class="pay-done" aria-label="مسدد">${icon('check')}</span>` : `<button class="pay-btn" data-act="quick-pay" data-id="${s.id}" aria-label="تسديد">${icon('check')}</button>`)
     : '';
-  const tone = S.subTone(s);
+  const tone = S.subTone(s); const owe = S.debtOf(s).total; // إجمالي المتبقي على المشترك يظهر مقابل اسمه
   return `<div class="srow ${tone ? 'tn-' + tone : ''}" data-act="open-sub" data-id="${s.id}">
     ${avatar(s.name)}
     <div class="grow"><b>${esc(s.name)}</b><small>${path ? esc(S.pathText(s)) + ' · ' : ''}${esc(S.ampLabel(s))}${s.ampType && !s.ampMode ? ' ' + esc(s.ampType) : ''}${due ? ' · ' + money(due) : ''}</small></div>
-    ${chip(st.k, tone === 'blue' ? 'ناقص' : st.text)}${pay}
+    <div class="rt">${owe > 0 ? `<b class="owe">${fmtNum(owe)}</b>` : ''}${chip(st.k, tone === 'blue' ? 'ناقص' : st.text)}</div>${pay}
   </div>`;
 }
 export function cabinetList(cabId) {
@@ -224,7 +226,7 @@ export function cabinetList(cabId) {
   }
   return rows.map(({ c, subs }) => connCard(c, subs)).join('');
 }
-export const FILTERS = [['all', 'الكل'], ['due', 'مستحق'], ['debt', 'متأخر'], ['paid', 'مسدد']];
+export const FILTERS = [['all', 'الكل'], ['due', 'مستحق'], ['debt', 'متأخر'], ['paid', 'مسدد'], ['free', 'أمبيرية مجانية'], ['none', 'بدون أمبيرية']];
 export const filterChips = (cur) => `<div class="chips">${FILTERS.map(([k, t]) => `<button class="fc ${cur === k ? 'on' : ''}" data-act="filter" data-k="${k}">${t}</button>`).join('')}</div>`;
 
 export function cabinet({ id }) {
