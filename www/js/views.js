@@ -19,10 +19,10 @@ const stampLines = (ts) => {
 };
 
 export const ui = {
-  ym: ymNow(), phase: {}, q: '', filter: 'all', gfilter: 'all', year: new Date().getFullYear(),
+  ym: ymNow(), phase: {}, q: '', filter: 'all', gfilter: 'all', dfilter: 'top', year: new Date().getFullYear(),
   notesTab: 'open', limit: 60, pyear: new Date().getFullYear(), tyear: new Date().getFullYear(), tblEdit: false, tq: '', tsearch: false,
 };
-export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.limit = 60; ui.tblEdit = false; ui.tq = ''; ui.tsearch = false; ui.hvPw = ''; };
+export const resetViewState = () => { ui.q = ''; ui.filter = 'all'; ui.dfilter = 'top'; ui.limit = 60; ui.tblEdit = false; ui.tq = ''; ui.tsearch = false; ui.hvPw = ''; };
 
 const HUES = [212, 160, 28, 280, 340, 190, 100, 250];
 export const avatar = (name) => {
@@ -121,7 +121,6 @@ export function home() {
   const html = appbar({ title: 'حسابات المولدة', back: false, actions: abBtn('search', 'search', 'بحث') + bellBtn(), extra: hero }) + `
   <main class="body">
     ${noPriceBanner()}
-    <div class="card disc-card"><div class="dc-ic">${icon('tag')}</div><div class="grow"><small>إجمالي الخصومات</small><b>${money(dsc.total)}</b></div><div class="dc-m"><small>${esc(ymLabel(ym))}</small><b>${money(dsc.month)}</b></div></div>
     ${secH('المولدات', `<button class="link" data-act="add-gen">${icon('plus')}مولدة جديدة</button>`)}
     ${gens.map((g) => genCard(g, ym)).join('')}
     ${secH('إجراءات سريعة')}
@@ -130,8 +129,9 @@ export function home() {
       <button class="q" data-act="pay-pick">${icon('check')}<span>تسجيل دفعة</span></button>
       <button class="q" data-act="add-note">${icon('note')}<span>ملاحظة</span></button>
       <button class="q" data-act="go" data-to="/books">${icon('wallet')}<span>حساباتي</span></button>
+      <button class="q q-disc" data-act="disc-open">${icon('tag')}<div class="grow"><small>إجمالي الخصومات</small><b>${money(dsc.total)}</b></div><div class="dc-m"><small>${esc(ymLabel(ym))}</small><b>${money(dsc.month)}</b></div></button>
     </div>
-    ${log.length ? secH('آخر النشاط', `<a class="link" href="#/log">الكل</a>`) + `<div class="card list">${log.map((l) => `<div class="li tap" data-act="log-open" data-id="${l.id}"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${timeAgo(l.at)}${l.by ? ' · ' + esc(l.by) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : ''}
+    ${log.length ? secH('آخر النشاط', `<a class="link" href="#/log">الكل</a>`) + `<div class="card list">${log.map((l) => `<div class="li tap" data-act="log-open" data-id="${l.id}"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${timeAgo(l.at)}${S.byName(l) ? ' · ' + esc(S.byName(l)) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : ''}
   </main>`;
   return { tab: 'home', html };
 }
@@ -254,7 +254,7 @@ export const dt = (ts) => {
 export const receiptRow = (r) => {
   const cancel = r.kind === 'cancel';
   const months = (r.items || []).map((i) => ymLabel(i.ym)).join('، ');
-  return `<div class="li ${r.voided ? 'voided' : ''}"><span class="dot ${cancel ? 'bad' : 'ok'}"></span><div class="grow"><b>${cancel ? 'إلغاء تسديد' : 'استلام'} · ${esc(months)}${r.voided ? ' <span class="chip off sm">ملغى</span>' : ''}</b><small>${esc(r.by || 'غير معروف')} · ${dt(r.at)}</small></div><b class="${cancel ? 'bad' : ''}">${money(r.amount)}</b><button class="mini sq" data-act="print-receipt" data-id="${r.id}" aria-label="طباعة الوصل">${icon('printer')}</button>${!cancel && !r.voided ? `<button class="mini sq" data-act="void-receipt" data-id="${r.id}" aria-label="إلغاء الوصل">${icon('x')}</button>` : ''}</div>`;
+  return `<div class="li ${r.voided ? 'voided' : ''}"><span class="dot ${cancel ? 'bad' : 'ok'}"></span><div class="grow"><b>${cancel ? 'إلغاء تسديد' : 'استلام'} · ${esc(months)}${r.voided ? ' <span class="chip off sm">ملغى</span>' : ''}</b><small>${esc(S.byName(r) || 'غير معروف')} · ${dt(r.at)}</small></div><b class="${cancel ? 'bad' : ''}">${money(r.amount)}</b><button class="mini sq" data-act="print-receipt" data-id="${r.id}" aria-label="طباعة الوصل">${icon('printer')}</button>${!cancel && !r.voided ? `<button class="mini sq" data-act="void-receipt" data-id="${r.id}" aria-label="إلغاء الوصل">${icon('x')}</button>` : ''}</div>`;
 };
 
 /* ───────── المشترك ───────── */
@@ -270,7 +270,7 @@ export function subscriber({ id }) {
     const r = k === 'paid' || k === 'partial' ? S.rec(id, ym) : null;
     const any = !r ? S.recAny(id, ym) : null;
     const cx = any && any.deleted && any.cx ? any.cx : null; // شهر أُلغي تسديده: من ألغاه ومتى
-    const who = r ? { by: r.by, at: r.at } : cx;
+    const who = r ? { by: S.byName(r), at: r.at } : cx;
     return `<button class="mt ${k} tn-${S.monthTone(s, ym)} ${ym === now ? 'cur' : ''}" data-act="tile" data-id="${id}" data-ym="${ym}" data-k="${k}" data-silent="1" ${s.active === false ? 'disabled' : ''}>
       <b>${i + 1}</b><small>شهر</small>${who ? `<em class="by ${cx ? 'cx' : ''}">${cx ? '✕ ' : ''}${esc(firstName(who.by) || '—')}</em>${stampLines(who.at)}` : ''}${k === 'paid' ? icon('check', 'mt-ic') : k === 'partial' ? '<i class="mt-half"></i>' : ''}</button>`;
   }).join('');
@@ -305,7 +305,7 @@ export function subscriber({ id }) {
     ${partners.length ? `<div class="card"><h3 class="card-h">شركاء على نفس الجوزة</h3>${partners.map((p) => subRow(p)).join('')}</div>` : ''}
     <div class="card">
       <div class="card-hr"><h3 class="card-h">الديون والطلبات</h3><b class="${d.manual ? 'bad' : d.credit ? 'blue' : 'ok'}">${d.credit ? 'له علينا ' + money(d.credit) : money(d.manual)}</b></div>
-      ${debts.length ? debts.slice(0, 6).map((x) => `<div class="li"><span class="dot ${DEBT_TONE[x.kind] || 'ok'}"></span><div class="grow"><b>${DEBT_LABEL[x.kind] || 'دين'} ${money(x.amount)}</b><small>${esc(x.note || '')} ${timeAgo(x.at)}${x.by ? ' · ' + esc(x.by) : ''}</small></div><button class="mini sq" data-act="print-debt" data-id="${x.id}" aria-label="طباعة وصل">${icon('printer')}</button><button class="mini sq" data-act="debt-edit" data-id="${x.id}" aria-label="تصحيح">${icon('edit')}</button><button class="mini sq" data-act="debt-del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button></div>`).join('') : '<p class="muted sm">لا توجد ديون أو طلبات مسجّلة.</p>'}
+      ${debts.length ? debts.slice(0, 6).map((x) => `<div class="li"><span class="dot ${DEBT_TONE[x.kind] || 'ok'}"></span><div class="grow"><b>${DEBT_LABEL[x.kind] || 'دين'} ${money(x.amount)}</b><small>${esc(x.note || '')} ${timeAgo(x.at)}${S.byName(x) ? ' · ' + esc(S.byName(x)) : ''}</small></div><button class="mini sq" data-act="print-debt" data-id="${x.id}" aria-label="طباعة وصل">${icon('printer')}</button><button class="mini sq" data-act="debt-edit" data-id="${x.id}" aria-label="تصحيح">${icon('edit')}</button><button class="mini sq" data-act="debt-del" data-id="${x.id}" aria-label="حذف">${icon('trash')}</button></div>`).join('') : '<p class="muted sm">لا توجد ديون أو طلبات مسجّلة.</p>'}
       <div class="btn-row"><button class="btn soft grow" data-act="add-debt" data-id="${id}">${icon('plus')}تسجيل دين</button>${d.manual ? `<button class="btn soft grow" data-act="pay-debt" data-id="${id}">${icon('check')}تسديد دين</button>` : ''}</div>
       <div class="btn-row"><button class="btn soft grow" data-act="add-credit" data-id="${id}">${icon('plus')}طلب المشترك (له علينا)</button>${d.credit ? `<button class="btn soft grow" data-act="pay-credit" data-id="${id}">${icon('check')}سدّدنا له</button>` : ''}</div>
     </div>
@@ -314,7 +314,7 @@ export function subscriber({ id }) {
       ${notes.length ? notes.map(noteRow).join('') : '<p class="muted sm">لا توجد ملاحظات.</p>'}
     </div>
     ${rcs.length ? `<div class="card"><h3 class="card-h">سجل الاستلام</h3>${rcs.map(receiptRow).join('')}</div>` : ''}
-    ${acts.length ? `<div class="card"><h3 class="card-h">سجل حركات المشترك</h3>${acts.map((l) => `<div class="li"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${l.by ? `<span class="who-b">${esc(l.by)}</span> · ` : ''}${timeAgo(l.at)}</small></div></div>`).join('')}</div>` : ''}
+    ${acts.length ? `<div class="card"><h3 class="card-h">سجل حركات المشترك</h3>${acts.map((l) => `<div class="li"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${S.byName(l) ? `<span class="who-b">${esc(S.byName(l))}</span> · ` : ''}${timeAgo(l.at)}</small></div></div>`).join('')}</div>` : ''}
   </main>`;
   return { tab: 'home', html };
 }
@@ -464,14 +464,26 @@ export function subs() {
 export function debts() {
   let rows = S.allSubs().map((s) => ({ s, d: S.debtOf(s) })).filter((r) => r.d.total > 0);
   if (ui.gfilter !== 'all') rows = rows.filter((r) => S.pathOf(r.s).gen?.id === ui.gfilter);
-  rows.sort((a, b) => b.d.total - a.d.total);
+  const DF = [
+    ['top', 'الأعلى مبلغًا', () => true],
+    ['late', 'الأكثر تأخرًا', () => true],
+    ['many', 'أكثر من شهر', (r) => r.d.unpaidN > 1],
+    ['one', 'شهر واحد', (r) => r.d.unpaidN === 1],
+    ['part', 'ناقص', (r) => r.d.unpaidN === 0 && r.d.months.length > 0],
+    ['man', 'دين مسجّل', (r) => r.d.manual > 0],
+  ];
+  const dchips = `<div class="chips">${DF.map(([k, t, f]) => `<button class="fc ${ui.dfilter === k ? 'on' : ''}" data-act="dfilter" data-k="${k}">${t}${k === 'top' || k === 'late' ? '' : ` <i class="cnt">${rows.filter(f).length}</i>`}</button>`).join('')}</div>`;
+  const dsel = DF.find((x) => x[0] === ui.dfilter) || DF[0];
+  rows = rows.filter(dsel[2]);
+  if (dsel[0] === 'late') rows.sort((a, b) => (b.d.months.length - a.d.months.length) || (b.d.total - a.d.total));
+  else rows.sort((a, b) => b.d.total - a.d.total);
   const tot = rows.reduce((t, r) => t + r.d.total, 0);
   const man = rows.reduce((t, r) => t + r.d.manual, 0);
   const mon = tot - man;
   const extra = `<div class="hero slim"><div class="hero-main"><div class="hm-t"><small>إجمالي المتبقي على المشتركين</small><strong>${money(tot)}</strong></div></div>
     <div class="tiles two"><div class="tile"><small>أشهر غير مسددة</small><b>${moneyShort(mon)}</b></div><div class="tile"><small>ديون مسجّلة</small><b>${moneyShort(man)}</b></div></div></div>`;
   const html = appbar({ title: 'الديون', back: false, sub: `${rows.length} مشترك عليهم متبقي`, actions: abBtn('add-debt', 'plus', 'تسجيل دين'), extra }) + `
-  <div class="toolbar">${genChips() || ''}</div>
+  <div class="toolbar">${genChips() || ''}${dchips}</div>
   <main class="body">${rows.length ? `<div class="card list">${rows.slice(0, ui.limit).map(({ s, d }) => `<div class="srow" data-act="open-sub" data-id="${s.id}">${avatar(s.name)}<div class="grow"><b>${esc(s.name)}</b><small>${esc(S.pathText(s))}${d.months.length ? ` · ${d.months.length} أشهر` : ''}${d.manual ? ' · دين مسجّل' : ''}</small></div><b class="bad">${money(d.total)}</b></div>`).join('')}</div>${rows.length > ui.limit ? `<button class="btn ghost block" data-act="more-subs">عرض المزيد (${rows.length - ui.limit})</button>` : ''}` : empty('shield', 'لا توجد ديون', 'كل المشتركين مسددون. أحسنت!')}</main>`;
   return { tab: 'debts', html };
 }
@@ -715,7 +727,7 @@ const genPw = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; f
 
 export function log() {
   const l = S.raw().log;
-  const html = appbar({ title: 'سجل النشاط', sub: `${l.length} عملية` }) + `<main class="body">${l.length ? `<div class="card list">${l.slice(0, 200).map((x) => `<div class="li tap" data-act="log-open" data-id="${x.id}"><span class="dot"></span><div class="grow"><b>${esc(x.text)}</b><small>${new Date(x.at).toLocaleString('en-GB')}${x.by ? ' · ' + esc(x.by) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : empty('clock', 'لا يوجد نشاط بعد', '')}</main>`;
+  const html = appbar({ title: 'سجل النشاط', sub: `${l.length} عملية` }) + `<main class="body">${l.length ? `<div class="card list">${l.slice(0, 200).map((x) => `<div class="li tap" data-act="log-open" data-id="${x.id}"><span class="dot"></span><div class="grow"><b>${esc(x.text)}</b><small>${new Date(x.at).toLocaleString('en-GB')}${S.byName(x) ? ' · ' + esc(S.byName(x)) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : empty('clock', 'لا يوجد نشاط بعد', '')}</main>`;
   return { tab: 'more', html };
 }
 

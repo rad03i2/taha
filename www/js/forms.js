@@ -600,6 +600,21 @@ forms.special = (fd) => {
   closeSheet(); toast('تم الحفظ في الملاحظات الخاصة');
 };
 
+/* ───────── تفاصيل الخصومات ───────── */
+function discSheet() {
+  const ym = ui.ym; const rep = S.discountReport(ym);
+  const list = S.live('receipts').filter((r) => r.disc && !r.voided).sort((a, b) => b.at - a.at);
+  const rows = list.map((r) => {
+    const sub = S.ix().sub.get(r.subId); const cancel = r.kind === 'cancel';
+    const months = (r.items || []).map((i) => ymLabel(i.ym)).join('، ');
+    return `<div class="li"><span class="dot ${cancel ? 'bad' : 'warn'}"></span><div class="grow"><b>${esc(sub ? sub.name : 'مشترك محذوف')}</b><small>${esc(months)} · ${esc(S.byName(r) || 'غير معروف')} · ${esc(dt(r.at))}</small></div><b class="${cancel ? 'bad' : ''}">${cancel ? '−' : ''}${money(r.disc)}</b></div>`;
+  }).join('');
+  openSheet(`<h3 class="sh-title">الخصومات</h3>
+    <div class="kv"><span>الإجمالي</span><b>${money(rep.total)}</b></div>
+    <div class="kv"><span>${esc(ymLabel(ym))}</span><b>${money(rep.month)}</b></div>
+    ${rows ? `<div class="list" style="margin-top:8px;max-height:46vh;overflow:auto">${rows}</div>` : '<p class="muted sm">لا توجد خصومات مسجّلة.</p>'}`);
+}
+
 /* ───────── تفاصيل نشاط (من سجل النشاط) ───────── */
 function logSheet(id) {
   const l = S.raw().log.find((x) => x.id === id); if (!l) return;
@@ -609,7 +624,7 @@ function logSheet(id) {
   const debt = l.k === 'debt' ? (S.live('debts').find((x) => x.id === l.ref) || near(S.live('debts'))) : null;
   const when = new Date(l.at); const p = (n) => String(n).padStart(2, '0');
   const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
-  const rows = [kv('التاريخ', `${when.getFullYear()}/${p(when.getMonth() + 1)}/${p(when.getDate())} ${p(when.getHours())}:${p(when.getMinutes())}:${p(when.getSeconds())}`), kv('المنفّذ', esc(l.by || '—'))];
+  const rows = [kv('التاريخ', `${when.getFullYear()}/${p(when.getMonth() + 1)}/${p(when.getDate())} ${p(when.getHours())}:${p(when.getMinutes())}:${p(when.getSeconds())}`), kv('المنفّذ', esc(S.byName(l) || '—'))];
   if (sub) rows.push(kv('المشترك', esc(sub.name)));
   if (rc) {
     (rc.items || []).forEach((it) => rows.push(kv(esc(ymLabel(it.ym)), money(Math.abs(it.amount)))));
@@ -686,7 +701,7 @@ forms.prompt = (fd, form) => { const ok = form._save(fd.get('v')); if (ok !== fa
 forms.onboard = (fd) => {
   const pr = parseNum(fd.get('price'));
   if (pr > 0) S.setPrice(ymNow(), pr);
-  S.setSetting('user', (fd.get('user') || '').trim());
+  { const nm = (fd.get('user') || '').trim(); if (nm && !S.actor()) S.setSetting('user', nm); } // لا نمسح اسم الحساب
   S.setSetting('onboarded', true);
   const g = S.addGenerator({ name: (fd.get('name') || 'المولدة 1').trim(), price: 0 });
   toast('جاهز! أضف الآن أول كابينة');
@@ -791,6 +806,8 @@ export const actions = {
   phase: (el) => { ui.phase[el.dataset.gen] = el.dataset.id; nav.rerender(); },
   filter: (el) => { ui.filter = el.dataset.k; nav.rerender(); },
   gfilter: (el) => { ui.gfilter = el.dataset.k; nav.rerender(); },
+  dfilter: (el) => { ui.dfilter = el.dataset.k; ui.limit = 60; nav.rerender(); },
+  'disc-open': () => discSheet(),
   'notes-tab': (el) => { ui.notesTab = el.dataset.k; nav.rerender(); },
   'more-subs': () => { ui.limit += 60; nav.rerender(); },
   'open-sub': (el) => nav.go(`/sub/${el.dataset.id}`),
@@ -874,7 +891,7 @@ export const actions = {
   'add-note': (el) => noteSheet({ subId: el.dataset.id }),
   'add-debt': (el) => (el.dataset.id ? debtSheet({ subId: el.dataset.id, kind: 'debt' }) : pickSubscriber((s) => debtSheet({ subId: s.id, kind: 'debt' }), 'على من الدين؟')),
   'pay-debt': (el) => debtSheet({ subId: el.dataset.id, kind: 'payment' }),
-  'note-done': (el) => { const n = S.raw().notes.find((x) => x.id === el.dataset.id); S.upd('notes', n.id, { done: !n.done, doneAt: Date.now(), doneBy: S.settings().user || '' }); S.logAct(`${n.done ? 'أُعيد فتح' : 'أُنهيت'} ملاحظة: ${n.text.length > 50 ? n.text.slice(0, 50) + '…' : n.text}`, n.subId, 'note'); toast(n.done ? 'أُنهيت الملاحظة' : 'أُعيد فتحها'); },
+  'note-done': (el) => { const n = S.raw().notes.find((x) => x.id === el.dataset.id); S.upd('notes', n.id, { done: !n.done, doneAt: Date.now(), doneBy: S.actor() }); S.logAct(`${n.done ? 'أُعيد فتح' : 'أُنهيت'} ملاحظة: ${n.text.length > 50 ? n.text.slice(0, 50) + '…' : n.text}`, n.subId, 'note'); toast(n.done ? 'أُنهيت الملاحظة' : 'أُعيد فتحها'); },
   'note-del': async (el) => { if (await confirmBox({ title: 'حذف الملاحظة؟', ok: 'حذف', danger: true })) S.upd('notes', el.dataset.id, { deleted: true }); },
   'gen-menu': (el) => {
     const id = el.dataset.id;
@@ -927,7 +944,7 @@ export const actions = {
     S.sendChat(m.from, `رُفض طلب حذف المشترك «${m.req.subName}».`);
     toast('رُفض الطلب');
   },
-  'set-user': () => promptSheet({ title: 'اسمك', label: 'الاسم', value: S.settings().user, onSave: (v) => S.setSetting('user', v.trim()) }),
+  'set-user': () => promptSheet({ title: 'اسمك', label: 'الاسم', value: S.settings().user, onSave: (v) => { if (!v.trim()) { toast('اكتب اسمًا'); return false; } S.setSetting('user', v.trim()); } }),
   'cycle-theme': () => { const o = ['auto', 'light', 'dark']; S.setSetting('theme', o[(o.indexOf(S.settings().theme) + 1) % 3]); },
   'seed-demo': async () => { if (!S.generators().length || await confirmBox({ title: 'تحميل بيانات تجريبية؟', text: 'ستُضاف إلى بياناتك الحالية.', ok: 'تحميل' })) { S.seedDemo(); nav.go('/home'); toast('تم تحميل بيانات تجريبية'); } },
 };

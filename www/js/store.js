@@ -120,7 +120,22 @@ export const SYNC_KINDS = ['generators', 'phases', 'cabinets', 'connections', 's
 export const settings = () => db.settings;
 export const raw = () => db;
 export const live = (k) => db[k].filter((x) => !x.deleted);
-const stamp = (o) => { o.updatedAt = Date.now(); o.by = db.settings.user || ''; return o; };
+// اسم المنفّذ: من جلسة الحساب المسجَّل دخوله (المصدر الموثوق)، وإلا الاسم المحلي. لا يبقى فارغًا حتى لو مُسح الاسم المحلي.
+export const actor = () => (db.sync && db.sync.cfg && db.sync.cfg.user && db.sync.cfg.user.display) || db.settings.user || '';
+const actorId = () => (db.sync && db.sync.cfg && db.sync.cfg.user && db.sync.cfg.user.id) || db.settings.uid || '';
+const stamp = (o) => { o.updatedAt = Date.now(); o.by = actor(); o.byId = actorId(); return o; };
+// اسم من نفّذ الحركة، مع احتياطات للسجلات القديمة التي بلا اسم (من الملف الشخصي أو سجل النشاط أو سجل الشهر)
+export function byName(x) {
+  if (!x) return '';
+  if (x.by) return x.by;
+  if (x.byId) {
+    const pf = db.profiles.find((q) => !q.deleted && q.id === x.byId); if (pf && pf.name) return pf.name;
+    const r = db.sync.roster && db.sync.roster.find((u) => u.id === x.byId); if (r && r.display) return r.display;
+  }
+  if (x.id) { const l = db.log.find((q) => q.ref === x.id && q.by); if (l) return l.by; }
+  if (x.items && x.subId) for (const it of x.items) { const r = db.records[`${x.subId}|${it.ym}`]; if (r && r.by) return r.by; }
+  return '';
+}
 
 export function setSetting(k, v) {
   db.settings[k] = v;
@@ -128,7 +143,7 @@ export function setSetting(k, v) {
   changed();
 }
 export function add(k, o) {
-  const rec = stamp({ id: uid(), createdAt: Date.now(), createdBy: db.settings.user || '', ...o });
+  const rec = stamp({ id: uid(), createdAt: Date.now(), createdBy: actor(), ...o });
   db[k].push(rec);
   changed();
   return rec;
@@ -142,7 +157,7 @@ export function upd(k, id, patch) {
   return o;
 }
 export function logAct(text, subId, k, ref) {
-  const e = { id: uid(), at: Date.now(), by: db.settings.user || '', text };
+  const e = { id: uid(), at: Date.now(), by: actor(), byId: actorId(), text };
   if (subId) e.subId = subId;
   if (k) e.k = k;
   if (ref) e.ref = ref; // معرّف الوصل/القيد المرتبط (لفتح تفاصيله من سجل النشاط)
@@ -222,7 +237,7 @@ export function setPrice(ym, price, byGen = {}, from = '', to = '') {
   for (const [g, v] of Object.entries(byGen)) if (v > 0) clean[g] = v;
   const cur = db.prices.find((p) => p.ym === ym);
   const patch = { ym, price, byGen: clean, from: from || '', to: to || '', deleted: false };
-  if (cur) { Object.assign(cur, patch); stamp(cur); } else { db.prices.push(stamp({ id: `p-${ym}`, createdAt: Date.now(), createdBy: db.settings.user || '', ...patch })); }
+  if (cur) { Object.assign(cur, patch); stamp(cur); } else { db.prices.push(stamp({ id: `p-${ym}`, createdAt: Date.now(), createdBy: actor(), ...patch })); }
   logAct(`تسعيرة ${ym}: ${price}`, null, 'price');
   changed();
 }
@@ -421,7 +436,7 @@ export function payAmount(subId, yms, amount, useCredit = false, discount = 0) {
   const disc = Math.min(Math.max(0, Math.round(discount)), Math.max(0, needTotal - cash)); // الخصم مسامحة: يُغلق الشهر ولا يُسجَّل دينًا
   const crUse = useCredit ? Math.min(creditOf(subId), Math.max(0, needTotal - cash - disc)) : 0;
   let left = cash + crUse + disc; let crLeft = crUse; let dcLeft = disc;
-  const prev = {}; const items = []; const t = Date.now(); const by = db.settings.user || '';
+  const prev = {}; const items = []; const t = Date.now(); const by = actor();
   for (const ym of list) {
     const k = `${subId}|${ym}`;
     const { cur, due, need } = needOf(ym);
@@ -462,7 +477,7 @@ export function unpayMonth(subId, ym) {
   const r = db.records[k];
   if (!r || r.deleted) return null;
   const prev = { [k]: { ...r } };
-  r.deleted = true; r.updatedAt = Date.now(); r.cx = { by: db.settings.user || '', at: r.updatedAt };
+  r.deleted = true; r.updatedAt = Date.now(); r.cx = { by: actor(), at: r.updatedAt };
   const cr = Math.min(r.cr || 0, r.paid || 0); // ما سُدِّد من «له علينا» يعود إلى رصيد المشترك
   const dc = Math.min(r.dc || 0, (r.paid || 0) - cr); // الخصم يُلغى مع الشهر
   const rc = add('receipts', { subId, kind: 'cancel', amount: -((r.paid || 0) - cr - dc), items: [{ ym, amount: -(r.paid || 0) }], at: Date.now(), ...(cr ? { credit: cr } : {}), ...(dc ? { disc: dc } : {}) });
@@ -510,7 +525,7 @@ export function monthReport(ym) {
   const receipts = live('receipts').filter((r) => ymFromTs(r.at) === ym);
   const subsIncome = receipts.reduce((t, r) => t + r.amount, 0);
   const byReceiver = {};
-  receipts.forEach((r) => { const n = r.by || 'غير معروف'; byReceiver[n] = (byReceiver[n] || 0) + r.amount; });
+  receipts.forEach((r) => { const n = byName(r) || 'غير معروف'; byReceiver[n] = (byReceiver[n] || 0) + r.amount; });
   const led = live('ledger').filter((e) => ymFromTs(e.at) === ym);
   const otherIn = led.filter((e) => e.kind === 'in').reduce((t, e) => t + e.amount, 0);
   const outs = led.filter((e) => e.kind === 'out');
@@ -537,7 +552,7 @@ export function voidReceipt(id) {
     const k = `${rc.subId}|${it.ym}`; const cur = rec(rc.subId, it.ym); if (!cur || !(it.amount > 0)) continue;
     prev[k] = { ...db.records[k] };
     const paid = Math.max(0, (cur.paid || 0) - it.amount);
-    if (paid <= 0) { cur.paid = 0; cur.deleted = true; cur.cx = { by: db.settings.user || '', at: t }; } else cur.paid = paid;
+    if (paid <= 0) { cur.paid = 0; cur.deleted = true; cur.cx = { by: actor(), at: t }; } else cur.paid = paid;
     if (it.cr) cur.cr = Math.max(0, (cur.cr || 0) - it.cr);
     if (it.dc) cur.dc = Math.max(0, (cur.dc || 0) - it.dc);
     cur.updatedAt = t; items.push({ ym: it.ym, amount: -it.amount });
@@ -692,7 +707,7 @@ export function seedDemo() {
 
 // نسخة احتياطية للطوارئ فقط (تُصدَّر ولا تُستعاد من التطبيق أبدًا): بيانات الحساب دون الدردشة والملفات الشخصية ودون أي مفاتيح جلسة
 export function backupData() {
-  const out = { app: 'hesabat-almolada', format: 1, exportedAt: new Date().toISOString(), by: db.settings.user || '', data: {} };
+  const out = { app: 'hesabat-almolada', format: 1, exportedAt: new Date().toISOString(), by: actor(), data: {} };
   for (const k of ['generators', 'phases', 'cabinets', 'connections', 'subscribers', 'debts', 'notes', 'receipts', 'ledger', 'parties', 'prices', 'log']) out.data[k] = db[k];
   out.data.records = db.records;
   out.data.settings = { pricePerAmp: db.settings.pricePerAmp };
@@ -723,7 +738,7 @@ export function dirtyItems(limit = 400) {
   return out.slice(0, limit);
 }
 export function markPushed(items) { items.forEach((i) => { db.sync.pushed[i.key] = i.ts; }); scheduleSave(); }
-export function setSyncCfg(cfg) { db.sync.cfg = cfg; if (!cfg) { db.sync.pushed = {}; db.sync.lastPull = ''; } changed(); }
+export function setSyncCfg(cfg) { db.sync.cfg = cfg; if (cfg && cfg.user && cfg.user.display) db.settings.user = cfg.user.display; if (!cfg) { db.sync.pushed = {}; db.sync.lastPull = ''; } changed(); }
 // ───── جيل البيانات ─────
 export const epochOf = () => db.sync.epoch || 0;
 export function setEpoch(e) { db.sync.epoch = e; scheduleSave(); }
@@ -780,7 +795,7 @@ export const chatUnreadFrom = (otherId) => { const r = readMap()[otherId] || 0; 
 export const chatUnread = () => { const me = myId(); const r = readMap(); return live('chat').filter((m) => m.to === me && m.at > (r[m.from] || 0)).length; };
 export function chatMarkRead(otherId) { const r = readMap(); r[otherId] = Date.now() + 1; try { localStorage.setItem(readKey, JSON.stringify(r)); } catch (e) { /* لا شيء */ } }
 export function sendChat(toId, body, req) {
-  const rec = { from: myId(), fromName: db.settings.user || '', to: toId, body: String(body).slice(0, 2000), at: Date.now() };
+  const rec = { from: myId(), fromName: actor(), to: toId, body: String(body).slice(0, 2000), at: Date.now() };
   if (req) rec.req = req; // رسالة «طلب» خاصة: { type: 'delsub', subId, subName, status: 'pending' | 'done' | 'rejected' }
   return add('chat', rec);
 }
@@ -790,7 +805,7 @@ export const chatMsg = (id) => live('chat').find((m) => m.id === id);
 export const pendingDelReq = (subId) => live('chat').find((m) => m.req && m.req.type === 'delsub' && m.req.subId === subId && m.req.status === 'pending');
 export function setReq(id, patch) {
   const m = chatMsg(id); if (!m || !m.req) return null;
-  return upd('chat', id, { req: { ...m.req, ...patch, at: Date.now(), by: db.settings.user || '' } });
+  return upd('chat', id, { req: { ...m.req, ...patch, at: Date.now(), by: actor() } });
 }
 
 export function setLastPull(c) { db.sync.lastPull = c; scheduleSave(); }
@@ -799,7 +814,7 @@ export function addUnread(k) { db.unread = (db.unread || 0) + k; scheduleSave();
 export function clearUnread() { if (db.unread) { db.unread = 0; scheduleSave(); } }
 export function applyRemote(items, { notify = false } = {}) {
   let n = 0; const fresh = []; const chat = [];
-  const me = db.settings.user || ''; const myId = db.settings.uid || '';
+  const me = actor(); const myId = db.settings.uid || '';
   for (const { kind, data } of items) {
     if (!data || !data.id) continue;
     const ts = tsOf(data);

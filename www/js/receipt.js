@@ -172,7 +172,7 @@ class Doc {
 }
 
 /* ───── أجزاء مشتركة ───── */
-const who = () => S.settings().user || '';
+const who = () => S.actor();
 const shortId = (id) => String(id || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase() || '——';
 // الموقع في الوصل رموز فقط: «م ق . ف1 . كا شهاب» = مولدة قديمة · فيز 1 · كابينة شهاب (م + أول حرف من قديمة/جديدة، ف + رقم الفيز، كا = كابينة + اسمها الحقيقي)
 const genLabel = (gen) => {
@@ -252,7 +252,7 @@ export function payReceiptDoc(rc, { color = false } = {}) {
   header(d, cancel ? 'وصل إلغاء تسديد' : 'وصل استلام');
   d.row('رقم الوصل', shortId(rc.id), { size: 21, vsize: 24 });
   d.row('التاريخ', `${dateStr(rc.at)}  ${timeStr(rc.at)}`, { size: 20, vw: 700 });
-  d.row('المستلم', rc.by || 'غير معروف', { size: 21, vsize: 23 });
+  d.row('المستلم', S.byName(rc) || 'غير معروف', { size: 21, vsize: 23 });
   d.dash();
   const multi = items.length > 1 && !cancel;
   subBlock(d, sub, firstYm, { noPrice: multi });
