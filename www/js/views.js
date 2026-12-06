@@ -131,7 +131,7 @@ export function home() {
       <button class="q" data-act="go" data-to="/books">${icon('wallet')}<span>حساباتي</span></button>
       <button class="q q-disc" data-act="disc-open">${icon('tag')}<div class="grow"><small>إجمالي الخصومات</small><b>${money(dsc.total)}</b></div><div class="dc-m"><small>${esc(ymLabel(ym))}</small><b>${money(dsc.month)}</b></div></button>
     </div>
-    ${log.length ? secH('آخر النشاط', `<a class="link" href="#/log">الكل</a>`) + `<div class="card list">${log.map((l) => `<div class="li tap" data-act="log-open" data-id="${l.id}"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${timeAgo(l.at)}${S.byName(l) ? ' · ' + esc(S.byName(l)) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : ''}
+    ${log.length ? secH('آخر النشاط', `<a class="link" href="#/log">الكل</a>`) + `<div class="card list">${log.map((l) => `<div class="li tap" data-act="log-open" data-id="${l.id}"><span class="dot"></span><div class="grow"><b>${esc(l.text)}</b><small>${S.byName(l) ? `<span class="who-b">${esc(S.byName(l))}</span> · ` : ''}${timeAgo(l.at)}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : ''}
   </main>`;
   return { tab: 'home', html };
 }
@@ -735,7 +735,7 @@ const genPw = () => { const c = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = ''; f
 
 export function log() {
   const l = S.raw().log;
-  const html = appbar({ title: 'سجل النشاط', sub: `${l.length} عملية` }) + `<main class="body">${l.length ? `<div class="card list">${l.slice(0, 200).map((x) => `<div class="li tap" data-act="log-open" data-id="${x.id}"><span class="dot"></span><div class="grow"><b>${esc(x.text)}</b><small>${new Date(x.at).toLocaleString('en-GB')}${S.byName(x) ? ' · ' + esc(S.byName(x)) : ''}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : empty('clock', 'لا يوجد نشاط بعد', '')}</main>`;
+  const html = appbar({ title: 'سجل النشاط', sub: `${l.length} عملية` }) + `<main class="body">${l.length ? `<div class="card list">${l.slice(0, 200).map((x) => `<div class="li tap" data-act="log-open" data-id="${x.id}"><span class="dot"></span><div class="grow"><b>${esc(x.text)}</b><small>${S.byName(x) ? `<span class="who-b">${esc(S.byName(x))}</span> · ` : ''}${new Date(x.at).toLocaleString('en-GB')}</small></div>${icon('next', 'chev')}</div>`).join('')}</div>` : empty('clock', 'لا يوجد نشاط بعد', '')}</main>`;
   return { tab: 'more', html };
 }
 

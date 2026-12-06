@@ -180,7 +180,7 @@ async function push() {
 }
 // إشعار بما سجّله الآخرون: بنفس شكل إشعارات الهاتف، وبالنقر ينتقل لما تغيّر
 function announce(list) {
-  const first = list[0]; const names = [...new Set(list.map((x) => x.by))];
+  const first = list[0]; const nm = (x) => S.byName(x) || x.by || ''; const names = [...new Set(list.map(nm).filter(Boolean))];
   const many = list.length > 1;
   const go = () => {
     if (!many && first.subId && S.ix().sub.get(first.subId)) return nav.go(`/sub/${first.subId}`);
@@ -188,8 +188,8 @@ function announce(list) {
     nav.go('/log');
   };
   banner({
-    title: names.slice(0, 2).join(' و') + (names.length > 2 ? '…' : ''),
-    body: many ? `${list.length} حركات جديدة — آخرها: ${first.text}` : first.text,
+    title: names.length ? names.slice(0, 2).join(' و') + (names.length > 2 ? '…' : '') : 'حسابات المولدة',
+    body: many ? `${list.length} حركات جديدة — آخرها: ${nm(first) ? nm(first) + ' قام بـ: ' : ''}${first.text}` : (nm(first) ? `قام بـ: ${first.text}` : first.text),
     ic: first.k === 'pay' ? 'wallet' : first.k === 'note' ? 'note' : 'bolt',
     onTap: go,
   });

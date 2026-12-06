@@ -8,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.text.TextUtils;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
@@ -439,8 +440,11 @@ public class GLWatchService extends Service {
     if (fresh.isEmpty()) { ev(this, "وصلت " + items.length() + " حركة قديمة جدًا (أكثر من يوم) فتُجوهلت"); return; }
     if (fresh.size() > 3) {
       JSONObject last = fresh.get(fresh.size() - 1);
-      String lt = last.has("body") ? last.optString("fromName", "") + ": " + last.optString("body") : last.optString("text");
-      post(100, "حسابات المولدة", fresh.size() + " حركات جديدة — آخرها: " + lt, "/log", last.optLong("at", now));
+      String lt = last.has("body") ? last.optString("fromName", "") + ": " + last.optString("body") : doing(last);
+      List<String> who = new ArrayList<>();
+      for (JSONObject f : fresh) { String w = f.has("body") ? f.optString("fromName", "") : f.optString("by", ""); if (!w.isEmpty() && !who.contains(w)) who.add(w); }
+      String names = who.isEmpty() ? "" : TextUtils.join("، ", who.size() > 3 ? who.subList(0, 3) : who) + (who.size() > 3 ? "…" : "") + " — ";
+      post(100, "حسابات المولدة", names + fresh.size() + " حركات جديدة — آخرها: " + lt, "/log", last.optLong("at", now));
       return;
     }
     for (JSONObject d : fresh) {
@@ -453,8 +457,14 @@ public class GLWatchService extends Service {
       String k = d.optString("k", "");
       String route = !sub.isEmpty() ? "/sub/" + sub : "note".equals(k) ? "/notes" : "/log";
       String by = d.optString("by", "");
-      post(200 + (int) (d.optLong("at", now) % 700), by.isEmpty() ? "حسابات المولدة" : by, d.optString("text"), route, d.optLong("at", now));
+      post(200 + (int) (d.optLong("at", now) % 700), by.isEmpty() ? "حسابات المولدة" : by, by.isEmpty() ? d.optString("text") : "قام بـ: " + d.optString("text"), route, d.optLong("at", now));
     }
+  }
+
+  // «الاسم قام بـ: العملية» (دون اسم: نص العملية فقط)
+  private static String doing(JSONObject d) {
+    String by = d.optString("by", ""); String t = d.optString("text");
+    return by.isEmpty() ? t : by + " قام بـ: " + t;
   }
 
   private void post(int id, String title, String text, String route, long when) {
