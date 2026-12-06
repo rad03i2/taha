@@ -36,7 +36,7 @@ export function mountTable(wrap, { year, onTap, onHold, query }) {
   const canvas = wrap.querySelector('canvas'); const ctx = canvas.getContext('2d');
   const cs = getComputedStyle(document.documentElement);
   const col = (n) => cs.getPropertyValue(n).trim() || '#888';
-  const COL = { bg: col('--surface'), bg2: col('--surface2'), line: col('--line'), ink: col('--ink'), ink2: col('--ink2'), ink3: col('--ink3'), pri: col('--primary'), green: '#138A4B', red: '#D12B2B', yellow: '#F2B01E', blue: '#2563EB', nav: col('--nav2'), amber: col('--amber') };
+  const COL = { bg: col('--surface'), bg2: col('--surface2'), line: col('--line'), ink: col('--ink'), ink2: col('--ink2'), ink3: col('--ink3'), pri: col('--primary'), green: '#138A4B', red: '#D12B2B', yellow: '#F2B01E', blue: '#2563EB', pzc: '#7C5CFA', nav: col('--nav2'), amber: col('--amber') };
   let W = 0; let H = 0; let data = buildRows(query ? query() : ''); let raf = 0; let dirty = true;
 
   // الهاتف: نحو 6 أشهر ظاهرة والباقي بالسحب. التابلت: السنة كاملة (12 شهرًا) بحجم أكبر
@@ -99,6 +99,7 @@ export function mountTable(wrap, { year, onTap, onHold, query }) {
           // المربع كله يتلوّن: أخضر مسدد · أحمر مستحق شهر · أصفر أكثر من شهر · أزرق ناقص
           ctx.fillStyle = COL[k]; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.fill();
           if (k === 'blue' && s >= 0.9) { ctx.fillStyle = '#fff'; ctx.font = FONT(800, 12 * s); ctx.textAlign = 'center'; ctx.direction = 'ltr'; ctx.fillText(`${Math.round(S.remainOf(sub, ym) / 1000)}k`, bx + bw / 2, by + bh / 2); ctx.direction = 'rtl'; }
+        } else if (k === 'paused') { ctx.fillStyle = COL.pzc + '26'; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.fill(); ctx.strokeStyle = COL.pzc; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.stroke(); ctx.setLineDash([]);
         } else if (k === 'nopr') { ctx.strokeStyle = COL.ink3; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 5 * s); ctx.stroke(); ctx.setLineDash([]);
         } else if (k === 'future') { ctx.strokeStyle = COL.line; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 6 * s); ctx.stroke(); }
         else { ctx.strokeStyle = COL.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bx + bw * 0.3, by + bh / 2); ctx.lineTo(bx + bw * 0.7, by + bh / 2); ctx.stroke(); }

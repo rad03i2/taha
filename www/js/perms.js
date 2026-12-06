@@ -11,7 +11,7 @@ export const PERMS = [
 // الإجراء (data-act) ← الصلاحية المطلوبة. العناصر المقابلة تُخفى من الواجهة ويُمنع تنفيذها.
 export const ACT = {
   'quick-pay': 'pay', pay: 'pay', 'pay-pick': 'pay',
-  'add-sub': 'subs', 'add-partner': 'subs', 'edit-sub': 'subs', 'sub-menu': 'subs', 'toggle-active': 'subs', 'del-sub': 'mgr', 'req-del-sub': 'subs', 'req-confirm': 'mgr', 'req-reject': 'mgr',
+  'add-sub': 'subs', 'add-partner': 'subs', 'edit-sub': 'subs', 'sub-menu': 'subs', 'toggle-active': 'subs', 'pause-open': 'subs', 'del-sub': 'mgr', 'req-del-sub': 'subs', 'req-confirm': 'mgr', 'req-reject': 'mgr',
   'add-gen': 'subs', 'gen-menu': 'subs', 'edit-gen': 'subs', 'edit-phases': 'subs', 'del-gen': 'subs',
   'add-cab': 'subs', 'cab-menu': 'subs', 'edit-cab': 'subs', 'del-cab': 'subs', 'conn-menu': 'subs', 'del-conn': 'subs',
   'add-debt': 'debts', 'pay-debt': 'debts', 'add-credit': 'debts', 'pay-credit': 'debts', 'debt-edit': 'debts', 'debt-del': 'debts', 'void-receipt': 'pay',

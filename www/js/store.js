@@ -254,7 +254,75 @@ export function periodOf(ym) {
 }
 // أمبيرات المشترك في شهر معيّن: المعدَّلة لذلك الشهر وحده (ampsBy) وإلا الأمبيرات الحالية
 export const ampsFor = (sub, ym) => { const a = sub.ampsBy && ym ? sub.ampsBy[ym] : 0; return a > 0 ? a : sub.amps || 0; };
-export const dueOf = (sub, ym = ymNow()) => Math.round(ampsFor(sub, ym) * priceFor(ym, pathOf(sub).gen?.id));
+/* ── إيقاف المشترك المؤقت (sub.pauses = [{id, from, to}] تواريخ YYYY-MM-DD) ──
+   الأيام المطفأة: من تاريخ الإيقاف (يومه مطفأ) إلى ما قبل تاريخ الاستئناف (يوم الاستئناف يعمل)؛ to فارغ = مفتوح حتى الاستئناف.
+   اشتراك الشهر = السعر الكامل × الأيام الفعالة ÷ أيام الشهر (يُقرَّب لأقرب 250 د.ع عند وجود إيقاف جزئي). */
+const pad2 = (n) => String(n).padStart(2, '0');
+export const isoOf = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
+export const todayISO = () => { const d = new Date(); return isoOf(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+export const pausesOf = (sub) => (sub.pauses || []).filter((p) => p && p.from).slice().sort((a, b) => (a.from < b.from ? -1 : 1));
+export const daysIn = (ym) => { const { y, m } = ymParse(ym); return new Date(y, m, 0).getDate(); };
+const offOn = (ps, iso) => ps.some((p) => p.from <= iso && (!p.to || iso < p.to));
+// عدد الأيام المطفأة في الشهر
+export function offDaysWith(ps, ym) {
+  if (!ps || !ps.length) return 0;
+  const { y, m } = ymParse(ym); const n = daysIn(ym); let c = 0;
+  for (let d = 1; d <= n; d++) if (offOn(ps, isoOf(y, m, d))) c++;
+  return c;
+}
+export const activeDays = (sub, ym) => daysIn(ym) - offDaysWith(sub.pauses, ym);
+export const hasPause = (sub, ym) => !!(sub.pauses && sub.pauses.length) && offDaysWith(sub.pauses, ym) > 0;
+export const monthPaused = (sub, ym) => !!(sub.pauses && sub.pauses.length) && offDaysWith(sub.pauses, ym) >= daysIn(ym);
+export const pausedNow = (sub) => !!(sub.pauses && sub.pauses.length) && offOn(pausesOf(sub), todayISO());
+export function dueWith(sub, ym, ps) {
+  const full = ampsFor(sub, ym) * priceFor(ym, pathOf(sub).gen?.id);
+  const off = offDaysWith(ps, ym); const n = daysIn(ym);
+  if (!off) return Math.round(full);
+  if (off >= n) return 0;
+  return Math.round((full * (n - off)) / n / 250) * 250;
+}
+export const dueOf = (sub, ym = ymNow()) => dueWith(sub, ym, sub.pauses);
+// تحقق من فترة إيقاف: يعيد نص الخطأ أو ''
+export function pauseError(sub, from, to, ignoreId) {
+  if (!from) return 'حدد تاريخ الإيقاف';
+  if (to && to <= from) return 'تاريخ الاستئناف يجب أن يكون بعد تاريخ الإيقاف';
+  for (const p of pausesOf(sub)) {
+    if (p.id === ignoreId) continue;
+    if (p.from < (to || '9999-99-99') && from < (p.to || '9999-99-99')) return p.to ? 'تتداخل مع فترة إيقاف أخرى لهذا المشترك' : 'يوجد إيقاف مفتوح لم يُستأنف بعد، استأنفه أولًا';
+  }
+  return '';
+}
+const fmtD = (iso) => iso.replace(/-/g, '/');
+function savePauses(sub, list, text) {
+  upd('subscribers', sub.id, { pauses: list });
+  logAct(`${text}: ${sub.name}`, sub.id, 'sub');
+}
+export function addPause(subId, from, to) {
+  const sub = ix().sub.get(subId); if (!sub) return 'مشترك غير موجود';
+  const err = pauseError(sub, from, to); if (err) return err;
+  savePauses(sub, [...(sub.pauses || []), { id: uid(), from, to: to || '' }], to ? `إيقاف من ${fmtD(from)} حتى ${fmtD(to)}` : `إيقاف مؤقت من ${fmtD(from)}`);
+  return '';
+}
+export function editPause(subId, pid, from, to) {
+  const sub = ix().sub.get(subId); if (!sub) return 'مشترك غير موجود';
+  const err = pauseError(sub, from, to, pid); if (err) return err;
+  savePauses(sub, (sub.pauses || []).map((p) => (p.id === pid ? { ...p, from, to: to || '' } : p)), `تعديل إيقاف (${fmtD(from)}${to ? ' ← ' + fmtD(to) : ''})`);
+  return '';
+}
+export function resumePause(subId, pid, date) {
+  const sub = ix().sub.get(subId); const p = sub && (sub.pauses || []).find((x) => x.id === pid); if (!p) return 'الإيقاف غير موجود';
+  if (date <= p.from) return 'تاريخ الاستئناف يجب أن يكون بعد تاريخ الإيقاف';
+  const err = pauseError(sub, p.from, date, pid); if (err) return err;
+  savePauses(sub, sub.pauses.map((x) => (x.id === pid ? { ...x, to: date } : x)), `استئناف اشتراك في ${fmtD(date)}`);
+  return '';
+}
+export function removePause(subId, pid) {
+  const sub = ix().sub.get(subId); if (!sub) return null;
+  const prev = sub.pauses || [];
+  savePauses(sub, prev.filter((p) => p.id !== pid), 'حذف إيقاف');
+  return prev;
+}
+export function restorePauses(subId, list) { const sub = ix().sub.get(subId); if (sub) upd('subscribers', subId, { pauses: list }); }
 // تعديل أمبيرات شهر واحد فقط (للأشهر غير المسددة أو الناقصة) وإعادة حساب مستحقه
 export function setMonthAmps(subId, ym, amps) {
   const sub = ix().sub.get(subId); if (!sub || !(amps > 0) || ampsFor(sub, ym) === amps) return false;
@@ -285,6 +353,7 @@ export function monthState(sub, ym) {
   const r = rec(sub.id, ym);
   if (r) return (r.paid || 0) >= (r.due || 0) ? 'paid' : 'partial';
   if (ymIdx(ym) < ymIdx(sub.startYM || ymNow())) return 'before';
+  if (monthPaused(sub, ym)) return 'paused';
   if (ymIdx(ym) > ymIdx(ymNow())) return 'future';
   return 'unpaid';
 }
@@ -323,6 +392,7 @@ export function statusOf(sub) {
   if (sub.ampMode) return { k: 'free', text: sub.ampMode === 'free' ? 'مجانية' : 'بدون أمبيرية' };
   const d = debtOf(sub);
   const n = d.months.length;
+  if (n === 0 && d.manual === 0 && pausedNow(sub)) return { k: 'off', text: 'موقوف مؤقتًا', n };
   if (n === 0 && d.manual === 0 && d.noPrice.length) return { k: 'nopr', text: 'بلا تسعيرة', n };
   if (n === 0 && d.manual === 0) return { k: 'paid', text: 'مسدد', n };
   if (n === 0) return { k: 'debt', text: 'دين مسجّل', n };
@@ -334,6 +404,7 @@ export function statusOf(sub) {
 export function subTone(sub) {
   if (sub.active === false || sub.ampMode) return '';
   const d = debtOf(sub);
+  if (!d.months.length && !d.manual && pausedNow(sub)) return '';
   if (d.unpaidN > 1) return 'yellow';
   if (d.unpaidN === 1 || (!d.months.length && d.manual > 0)) return 'red';
   if (d.months.length) return 'blue';
@@ -353,10 +424,10 @@ export function stats(subs, ym = ymNow()) {
   const s = { count: subs.length, amps: 0, expected: 0, collected: 0, paidCount: 0, dueCount: 0, debt: 0, debtMonths: 0, manual: 0, debtors: 0 };
   for (const sub of subs) {
     if (sub.active === false) continue;
-    s.amps += sub.amps || 0;
+    if (!pausedNow(sub)) s.amps += sub.amps || 0;
     if (sub.ampMode) continue; // لا تُحتسب على اشتراكات ولا ديون
     const st = monthState(sub, ym);
-    if (st !== 'before') { s.expected += dueOf(sub, ym); s.dueCount++; }
+    if (st !== 'before') { s.expected += dueOf(sub, ym); if (st !== 'paused') s.dueCount++; }
     if (st === 'paid' || st === 'partial') s.collected += rec(sub.id, ym).paid || 0;
     if (st === 'paid') s.paidCount++;
     const d = debtOf(sub);

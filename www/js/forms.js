@@ -4,7 +4,7 @@ import { esc, fmtNum, ymNow, ymLabel, ymAdd, ymParse, ymOf, ymRange, MONTHS, nor
 import * as S from './store.js';
 import { applyDigits, refreshWords, icon, money, openSheet, closeSheet, closeAllSheets, confirmBox, mathBox, toast, hideToast, empty } from './ui.js';
 import { nav } from './nav.js';
-import { dt, ui, subRow, NOTE_TYPES, NOTE_ADD, CONN_STATES, avatar, chatListHtml } from './views.js';
+import { dt, ui, subRow, monthTiles, NOTE_TYPES, NOTE_ADD, CONN_STATES, avatar, chatListHtml } from './views.js';
 import { sfx, haptic } from './fx.js';
 import { PERMS } from './perms.js';
 import { startWatch, stopWatch, askPowerOnce, power } from './push.js';
@@ -504,7 +504,7 @@ forms.price = (fd, form) => {
 // الضغط المطوّل على شهر: تسديد (أو إلغاء إن كان مسددًا)
 export function holdInfo(el) {
   const { id, ym, k } = el.dataset;
-  if (k === 'before' || k === 'off' || !SY.can('pay')) return null;
+  if (k === 'before' || k === 'off' || k === 'paused' || !SY.can('pay')) return null;
   const sb = S.ix().sub.get(id);
   if (k !== 'paid' && sb && S.monthDue(sb, ym) <= 0) { toast(noPriceMsg(ym)); return null; } // لا نُسدّد شهرًا بلا تسعيرة
   const { m } = ymParse(ym);
@@ -599,6 +599,101 @@ forms.special = (fd) => {
   if (fd.get('apply') !== null) S.setAmps(subId, to, text); else S.addAmpsNote({ subId, from: s.amps, to, text, auto: false });
   closeSheet(); toast('تم الحفظ في الملاحظات الخاصة');
 };
+
+
+/* ───────── إيقاف المشترك مؤقتًا / استئنافه ───────── */
+function pauseSheet(subId, ym0) {
+  const s0 = S.ix().sub.get(subId); if (!s0) return;
+  const st = { year: ym0 ? ymParse(ym0).y : ui.year, sel: ym0 || (ymParse(ymNow()).y === ui.year ? ymNow() : `${ui.year}-01`), edit: '', type: 'open' };
+  const fmt = (iso) => iso.replace(/-/g, '/');
+  const wrap = openSheet('<div class="pz"></div>', { tall: true });
+  const root = wrap.querySelector('.pz');
+  const render = () => {
+    const s = S.ix().sub.get(subId); if (!s) return;
+    const ym = st.sel; const { y, m } = ymParse(ym); const n = S.daysIn(ym);
+    const startISO = S.isoOf(y, m, 1); const endISO = S.isoOf(y, m, n);
+    const hits = S.pausesOf(s).filter((p) => p.from <= endISO && (!p.to || p.to > startISO));
+    const dsel = (pre, iso) => dateSel(pre, iso);
+    const defDay = ym === ymNow() ? S.todayISO() : startISO;
+    const act = S.activeDays(s, ym);
+    const sum = `<div class="kv"><span>الأيام الفعالة</span><b>${fmtNum(act)} من ${fmtNum(n)}</b></div>
+      <div class="kv"><span>اشتراك ${esc(ymLabel(ym))}</span><b>${money(S.monthDue(s, ym))}</b></div>`;
+    const card = (p) => {
+      const open = !p.to;
+      const head = `<div class="pz-h"><span class="chip ${open ? 'warn' : 'off'} sm">${open ? 'إيقاف مؤقت (مفتوح)' : 'إيقاف لفترة محددة'}</span></div>
+        <div class="kv"><span>تاريخ الإيقاف</span><b>${fmt(p.from)}</b></div>
+        <div class="kv"><span>تاريخ الاستئناف</span><b>${p.to ? fmt(p.to) : 'لم يُحدد بعد'}</b></div>`;
+      if (st.edit === 'r:' + p.id) return `<div class="card pz-card"><form data-pz-form="resume" data-pid="${p.id}">${head}
+        <div class="field"><span>تاريخ الاستئناف (يعمل الاشتراك من هذا اليوم)</span>${dsel('r', defDay > p.from ? defDay : p.from)}</div>
+        <div class="btn-row"><button class="btn primary grow" type="submit">${icon('check')}تأكيد الاستئناف</button><button class="btn soft" type="button" data-pz="cancel">إلغاء</button></div></form></div>`;
+      if (st.edit === 'e:' + p.id) return `<div class="card pz-card"><form data-pz-form="edit" data-pid="${p.id}"><div class="pz-h"><b>تعديل الإيقاف</b></div>
+        <div class="field"><span>تاريخ الإيقاف</span>${dsel('f', p.from)}</div>
+        <label class="permrow" style="border-top:0"><input type="checkbox" name="open" ${open ? 'checked' : ''}><span class="sw"></span><div class="grow"><b>مفتوح (بلا تاريخ استئناف)</b><small>يستمر حتى تستأنفه لاحقًا</small></div></label>
+        <div class="field" data-pz-to ${open ? 'hidden' : ''}><span>تاريخ الاستئناف</span>${dsel('t', p.to || S.isoOf(y, m, n))}</div>
+        <div class="btn-row"><button class="btn primary grow" type="submit">${icon('check')}حفظ</button><button class="btn soft" type="button" data-pz="cancel">إلغاء</button></div></form></div>`;
+      return `<div class="card pz-card">${head}${sum}
+        <div class="btn-row">${open ? `<button class="btn primary grow" type="button" data-pz="resume" data-pid="${p.id}">${icon('play')}استئناف</button>` : ''}<button class="btn soft grow" type="button" data-pz="edit" data-pid="${p.id}">${icon('edit')}تعديل</button><button class="btn danger-ghost" style="margin:0" type="button" data-pz="del" data-pid="${p.id}" aria-label="حذف الإيقاف">${icon('trash')}</button></div></div>`;
+    };
+    const fresh = `<div class="card pz-card"><form data-pz-form="new"><div class="pz-h"><b>إيقاف جديد من ${esc(ymLabel(ym))}</b></div>
+        <div class="field"><span>تاريخ الإيقاف (يوم الإيقاف نفسه مطفأ)</span>${dsel('f', defDay)}</div>
+        <input type="hidden" name="type" value="${st.type}">
+        <div class="seg" role="tablist"><button type="button" class="${st.type === 'open' ? 'on' : ''}" data-pz="type" data-t="open">مؤقت (مفتوح)</button><button type="button" class="${st.type === 'fixed' ? 'on' : ''}" data-pz="type" data-t="fixed">لفترة محددة</button></div>
+        <div class="field" data-pz-to ${st.type === 'open' ? 'hidden' : ''}><span>تاريخ الاستئناف (يبدأ الاشتراك من هذا اليوم)</span>${dsel('t', S.isoOf(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1))}</div>
+        <p class="hint" id="pz-prev"></p>
+        <button class="btn primary block lg" type="submit">${icon('pause')}تثبيت الإيقاف</button></form></div>`;
+    const legacy = s.active === false ? `<div class="banner info">${icon('info')}<span>هذا المشترك موقوف إيقافًا كاملًا (قديم).</span><button class="btn soft sm" type="button" data-pz="reactivate">إعادة تفعيل</button></div>` : '';
+    root.innerHTML = `<h3 class="sh-title">إيقاف المشترك</h3>
+      <p class="muted pad-b">${esc(s.name)} · بياناته وأمبيراته تبقى كما هي ويتوقف الاحتساب فقط. اختر الشهر ثم حدد اليوم.</p>${legacy}
+      <div class="yr"><button type="button" data-pz="year" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${st.year}</b><button type="button" data-pz="year" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
+      <div class="mgrid">${monthTiles(s, st.year, (mm, k) => `data-pz="m" data-ym="${mm}" data-k="${k}"`, st.sel)}</div>
+      <div class="legend"><span><i class="lg c-green"></i>مسدد</span><span><i class="lg c-red"></i>مستحق شهر</span><span><i class="lg c-yellow"></i>أكثر من شهر</span><span><i class="lg c-blue"></i>ناقص</span><span><i class="lg future"></i>قادم</span><span><i class="lg c-pause"></i>إيقاف</span></div>
+      <h4 class="pz-t">${esc(ymLabel(ym))}</h4>
+      ${hits.length ? hits.map(card).join('') : ''}
+      ${hits.some((p) => !p.to) ? '' : fresh}
+      <p class="hint">${icon('info')}<span>الأشهر المسددة تبقى بمبلغها المسجّل. الاشتراك الجزئي يُحسب بالأيام الفعالة ÷ أيام الشهر ويُقرَّب لأقرب 250 د.ع.</span></p>`;
+    applyDigits(root);
+    preview();
+  };
+  // معاينة المبلغ قبل التثبيت
+  const preview = () => {
+    const f = root.querySelector('[data-pz-form="new"]'); const el = root.querySelector('#pz-prev'); if (!f || !el) return;
+    const s = S.ix().sub.get(subId); const fd = new FormData(f);
+    const from = readDate(fd, 'f'); const to = fd.get('type') === 'fixed' ? readDate(fd, 't') : '';
+    const err = S.pauseError(s, from, to);
+    if (err) { el.textContent = err; el.classList.add('bad'); return; }
+    el.classList.remove('bad');
+    const ps = [...(s.pauses || []), { id: 'x', from, to }];
+    const ym = st.sel; const n = S.daysIn(ym);
+    const off = S.offDaysWith(ps, ym);
+    el.textContent = `${ymLabel(ym)}: ${fmtNum(n - off)} من ${fmtNum(n)} يومًا فعّالًا ← الاشتراك ${money(S.dueWith(s, ym, ps))}`;
+  };
+  const done = (err, ok) => { if (err) { toast(err); return false; } toast(ok); render(); return true; };
+  wrap.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-pz]'); if (!b || !root.contains(b)) return;
+    const a = b.dataset.pz; const s = S.ix().sub.get(subId);
+    if (a === 'year') { st.year += +b.dataset.d; render(); }
+    else if (a === 'm') { st.sel = b.dataset.ym; st.edit = ''; render(); }
+    else if (a === 'type') { st.type = b.dataset.t; const f = root.querySelector('[data-pz-form="new"]'); f.elements.type.value = st.type; f.querySelectorAll('[data-pz="type"]').forEach((x) => x.classList.toggle('on', x === b)); f.querySelector('[data-pz-to]').hidden = st.type === 'open'; preview(); }
+    else if (a === 'resume') { st.edit = 'r:' + b.dataset.pid; render(); }
+    else if (a === 'edit') { st.edit = 'e:' + b.dataset.pid; render(); }
+    else if (a === 'cancel') { st.edit = ''; render(); }
+    else if (a === 'del') { if (await confirmBox({ title: 'حذف الإيقاف؟', text: 'تعود الأشهر إلى حسابها العادي.', ok: 'حذف', danger: true })) { const prev = S.removePause(subId, b.dataset.pid); toast('حُذف الإيقاف', { undo: () => S.restorePauses(subId, prev), quiet: true }); render(); } }
+    else if (a === 'reactivate') { S.upd('subscribers', s.id, { active: true }); S.logAct(`تفعيل مشترك: ${s.name}`, s.id, 'sub'); render(); }
+  });
+  wrap.addEventListener('change', (e) => {
+    const f = e.target.closest('[data-pz-form]'); if (!f) return;
+    if (e.target.name === 'open') f.querySelector('[data-pz-to]').hidden = e.target.checked;
+    if (f.dataset.pzForm === 'new') preview();
+  });
+  wrap.addEventListener('submit', (e) => {
+    const f = e.target.closest('[data-pz-form]'); if (!f) return;
+    e.preventDefault(); const fd = new FormData(f); const k = f.dataset.pzForm;
+    if (k === 'new') { const from = readDate(fd, 'f'); const to = fd.get('type') === 'fixed' ? readDate(fd, 't') : ''; if (done(S.addPause(subId, from, to), to ? 'تم تثبيت الإيقاف المحدد' : 'تم الإيقاف المؤقت')) { sfx.tap && sfx.tap(); st.sel = from.slice(0, 7); st.year = +from.slice(0, 4); render(); } }
+    else if (k === 'resume') done(S.resumePause(subId, f.dataset.pid, readDate(fd, 'r')), 'تم استئناف الاشتراك') && (st.edit = '', render());
+    else if (k === 'edit') done(S.editPause(subId, f.dataset.pid, readDate(fd, 'f'), fd.get('open') !== null ? '' : readDate(fd, 't')), 'تم حفظ التعديل') && (st.edit = '', render());
+  });
+  render();
+}
 
 /* ───────── تفاصيل الخصومات ───────── */
 function discSheet() {
@@ -808,6 +903,7 @@ export const actions = {
   gfilter: (el) => { ui.gfilter = el.dataset.k; nav.rerender(); },
   dfilter: (el) => { ui.dfilter = el.dataset.k; ui.limit = 60; nav.rerender(); },
   'disc-open': () => discSheet(),
+  'pause-open': (el) => pauseSheet(el.dataset.id, el.dataset.ym),
   'notes-tab': (el) => { ui.notesTab = el.dataset.k; nav.rerender(); },
   'more-subs': () => { ui.limit += 60; nav.rerender(); },
   'open-sub': (el) => nav.go(`/sub/${el.dataset.id}`),
@@ -816,6 +912,7 @@ export const actions = {
     const k = S.monthState(s, ym);
     if (k === 'before') return toast('هذا الشهر قبل بداية حساب المشترك');
     if (k === 'off') return toast('هذا الحساب بلا أمبيرية محتسبة (بدون أمبيرية أو مجانية)، فلا يُحاسَب.');
+    if (k === 'paused') return SY.can('subs') ? pauseSheet(id, ym) : toast('الجوزة موقوفة في هذا الشهر');
     if (!SY.can('pay')) return toast('ليست لديك صلاحية التسديد');
     if (k !== 'paid' && S.monthDue(s, ym) <= 0) return toast(noPriceMsg(ym));
     if (k === 'paid') return toast('اضغط مطولًا (ثانيتين) لإلغاء تسديد هذا الشهر', { quiet: true });
@@ -912,7 +1009,7 @@ export const actions = {
     const id = el.dataset.id; const s = S.ix().sub.get(id);
     menuSheet(s.name, [
       menuItem('plus', 'إضافة شريك على نفس الجوزة', 'add-partner', `data-conn="${s.connectionId}"`),
-      menuItem('shield', s.active === false ? 'إعادة تفعيل المشترك' : 'إيقاف المشترك', 'toggle-active', `data-id="${id}"`),
+      menuItem('pause', s.active === false ? 'إعادة تفعيل المشترك' : 'إيقاف / استئناف المشترك', s.active === false ? 'toggle-active' : 'pause-open', `data-id="${id}"`),
       SY.isManager() ? menuItem('trash', 'حذف المشترك', 'del-sub', `data-id="${id}"`, true)
         : menuItem('send', 'إرسال طلب الحذف إلى المدير', 'req-del-sub', `data-id="${id}"`, true)]);
   },

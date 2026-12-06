@@ -257,6 +257,23 @@ export const receiptRow = (r) => {
   return `<div class="li ${r.voided ? 'voided' : ''}"><span class="dot ${cancel ? 'bad' : 'ok'}"></span><div class="grow"><b>${cancel ? 'إلغاء تسديد' : 'استلام'} · ${esc(months)}${r.voided ? ' <span class="chip off sm">ملغى</span>' : ''}</b><small>${esc(S.byName(r) || 'غير معروف')} · ${dt(r.at)}</small></div><b class="${cancel ? 'bad' : ''}">${money(r.amount)}</b><button class="mini sq" data-act="print-receipt" data-id="${r.id}" aria-label="طباعة الوصل">${icon('printer')}</button>${!cancel && !r.voided ? `<button class="mini sq" data-act="void-receipt" data-id="${r.id}" aria-label="إلغاء الوصل">${icon('x')}</button>` : ''}</div>`;
 };
 
+
+// شبكة أشهر السنة (تُستعمل في شاشة المشترك ونافذة الإيقاف بنفس الشكل تمامًا)
+export const monthTiles = (s, year, attrs, sel = '') => {
+  const id = s.id; const now = ymNow();
+  return Array.from({ length: 12 }, (_, i) => {
+    const ym = `${year}-${String(i + 1).padStart(2, '0')}`;
+    const k = S.monthState(s, ym);
+    const r = k === 'paid' || k === 'partial' ? S.rec(id, ym) : null;
+    const any = !r ? S.recAny(id, ym) : null;
+    const cx = any && any.deleted && any.cx ? any.cx : null; // شهر أُلغي تسديده: من ألغاه ومتى
+    const who = r ? { by: S.byName(r), at: r.at } : cx;
+    const pz = k !== 'paused' && S.hasPause(s, ym);
+    return `<button type="button" class="mt ${k} tn-${S.monthTone(s, ym)} ${ym === now ? 'cur' : ''} ${pz ? 'has-pz' : ''} ${sel === ym ? 'pz-sel' : ''}" ${attrs(ym, k)}>
+      <b>${i + 1}</b><small>${k === 'paused' ? 'إيقاف' : 'شهر'}</small>${who ? `<em class="by ${cx ? 'cx' : ''}">${cx ? '✕ ' : ''}${esc(firstName(who.by) || '—')}</em>${stampLines(who.at)}` : ''}${k === 'paid' ? icon('check', 'mt-ic') : k === 'partial' ? '<i class="mt-half"></i>' : ''}</button>`;
+  }).join('');
+};
+
 /* ───────── المشترك ───────── */
 export function subscriber({ id }) {
   const s = S.ix().sub.get(id);
@@ -264,16 +281,7 @@ export function subscriber({ id }) {
   const { conn, cab, phase, gen } = S.pathOf(s);
   const d = S.debtOf(s); const due = S.dueOf(s); const st = S.statusOf(s);
   const now = ymNow(); const year = ui.year;
-  const tiles = Array.from({ length: 12 }, (_, i) => {
-    const ym = `${year}-${String(i + 1).padStart(2, '0')}`;
-    const k = S.monthState(s, ym);
-    const r = k === 'paid' || k === 'partial' ? S.rec(id, ym) : null;
-    const any = !r ? S.recAny(id, ym) : null;
-    const cx = any && any.deleted && any.cx ? any.cx : null; // شهر أُلغي تسديده: من ألغاه ومتى
-    const who = r ? { by: S.byName(r), at: r.at } : cx;
-    return `<button class="mt ${k} tn-${S.monthTone(s, ym)} ${ym === now ? 'cur' : ''}" data-act="tile" data-id="${id}" data-ym="${ym}" data-k="${k}" data-silent="1" ${s.active === false ? 'disabled' : ''}>
-      <b>${i + 1}</b><small>شهر</small>${who ? `<em class="by ${cx ? 'cx' : ''}">${cx ? '✕ ' : ''}${esc(firstName(who.by) || '—')}</em>${stampLines(who.at)}` : ''}${k === 'paid' ? icon('check', 'mt-ic') : k === 'partial' ? '<i class="mt-half"></i>' : ''}</button>`;
-  }).join('');
+  const tiles = monthTiles(s, year, (ym, k) => `data-act="tile" data-id="${id}" data-ym="${ym}" data-k="${k}" data-silent="1" ${s.active === false ? 'disabled' : ''}`);
   const debts = (S.ix().debtsBySub.get(id) || []).slice().sort((a, b) => b.at - a.at);
   const notes = S.live('notes').filter((n) => !n.special && (n.subId === id || (n.connId && n.connId === s.connectionId))).sort((a, b) => b.createdAt - a.createdAt);
   const rcs = S.receiptsOf(id).slice(0, 12);
@@ -288,7 +296,7 @@ export function subscriber({ id }) {
   const html = appbar({ title: s.name, sub: S.pathText(s), actions: abBtn('edit-sub', 'edit', 'تعديل', `data-id="${id}"`) + abBtn('sub-menu', 'more', 'خيارات', `data-id="${id}"`), extra }) + `
   <main class="body cols">
     ${d.noPrice.length ? `<div class="banner warn">${icon('alert')}<span>${d.noPrice.length} ${d.noPrice.length > 2 ? 'أشهر' : 'شهر'} غير مسددة بلا تسعيرة محددة (لا تُحسب ولا تُسدَّد): ${d.noPrice.slice(0, 6).map((m) => ymParse(m).m).join('، ')}${d.noPrice.length > 6 ? '…' : ''}. ${SY.isManager() ? 'حدّدها من «المزيد ← التسعيرات».' : 'راجع المدير.'}</span></div>` : ''}
-    ${s.active === false ? `<div class="banner info">${icon('info')}<span>هذا المشترك موقوف، ولا تُحسب عليه أشهر.</span></div>` : ''}
+    ${s.active === false ? `<div class="banner info">${icon('info')}<span>هذا المشترك موقوف، ولا تُحسب عليه أشهر.</span></div>` : S.pausedNow(s) ? `<div class="banner info">${icon('info')}<span>الجوزة موقوفة مؤقتًا${(() => { const p = S.pausesOf(s).find((x) => x.from <= S.todayISO() && (!x.to || S.todayISO() < x.to)); return p ? ` منذ ${p.from.replace(/-/g, '/')}${p.to ? ' حتى ' + p.to.replace(/-/g, '/') : ''}` : ''; })()}، ولا يُحتسب عليها اشتراك.</span></div>` : ''}
     <div class="card sum">
       ${d.credit ? `<div class="cr grow2"><small>يطلبنا (له علينا)</small><b>${money(d.credit)}</b></div>` : ''}
       <div><small>الاشتراك الشهري</small><b>${due ? money(due) : '—'}</b></div>
@@ -299,7 +307,7 @@ export function subscriber({ id }) {
     <div class="card">
       <div class="yr"><button data-act="year" data-d="-1" aria-label="السنة السابقة">${icon('back')}</button><b>${year}</b><button data-act="year" data-d="1" aria-label="السنة التالية">${icon('next')}</button></div>
       <div class="mgrid">${tiles}</div>
-      <div class="legend"><span><i class="lg c-green"></i>مسدد</span><span><i class="lg c-red"></i>مستحق شهر</span><span><i class="lg c-yellow"></i>أكثر من شهر</span><span><i class="lg c-blue"></i>ناقص</span><span><i class="lg future"></i>قادم</span></div>
+      <div class="legend"><span><i class="lg c-green"></i>مسدد</span><span><i class="lg c-red"></i>مستحق شهر</span><span><i class="lg c-yellow"></i>أكثر من شهر</span><span><i class="lg c-blue"></i>ناقص</span><span><i class="lg future"></i>قادم</span><span><i class="lg c-pause"></i>إيقاف</span></div>
       <p class="hint hold-hint">${icon('clock')}<span><b>اضغط مطولًا</b> (ثانيتين) على الشهر لتسديده أو إلغاء تسديده، ويظهر تحته اسم المنفّذ وتاريخه. النقر السريع على شهر غير مسدد يفتح نافذة الدفع (للمبلغ الناقص).</span></p>
     </div>
     ${partners.length ? `<div class="card"><h3 class="card-h">شركاء على نفس الجوزة</h3>${partners.map((p) => subRow(p)).join('')}</div>` : ''}
@@ -428,7 +436,7 @@ export function tableView() {
       <div class="tbl-zoom"><button data-act="tbl-zoom" data-f="0.8" aria-label="تصغير">−</button><button data-act="tbl-zoom" data-f="1.25" aria-label="تكبير">+</button><button data-act="tbl-fit" aria-label="ملاءمة">${icon('grid')}</button></div>
       ${canEdit ? `<button class="tbl-edit ${edit ? 'on' : ''}" data-act="tbl-edit">${icon(edit ? 'edit' : 'lock')}<span>${edit ? 'التعديل مفعّل' : 'تعديل الجدول'}</span></button>` : ''}
     </div>
-    <div class="tbl-leg"><span><i class="lg c-green"></i>مسدد</span><span><i class="lg c-red"></i>مستحق شهر</span><span><i class="lg c-yellow"></i>أكثر من شهر</span><span><i class="lg c-blue"></i>ناقص</span>${edit ? '<span class="tbl-hint">اضغط للتعديل · مطولًا على الاسم لنقله</span>' : '<span class="tbl-hint">اسحب وكبّر بإصبعين</span>'}</div>
+    <div class="tbl-leg"><span><i class="lg c-green"></i>مسدد</span><span><i class="lg c-red"></i>مستحق شهر</span><span><i class="lg c-yellow"></i>أكثر من شهر</span><span><i class="lg c-blue"></i>ناقص</span><span><i class="lg c-pause"></i>إيقاف</span>${edit ? '<span class="tbl-hint">اضغط للتعديل · مطولًا على الاسم لنقله</span>' : '<span class="tbl-hint">اسحب وكبّر بإصبعين</span>'}</div>
   </div>
   <div class="tbl-wrap" id="tbl"><canvas></canvas></div>`;
   return { tab: 'subs', html, live: 'table' };

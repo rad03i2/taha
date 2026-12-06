@@ -22,6 +22,7 @@ const P = {
   box: '<rect x="4" y="3.5" width="16" height="17" rx="2.6"/><path d="M12 3.5v17"/><circle cx="9.3" cy="12" r=".9" fill="currentColor"/><circle cx="14.7" cy="12" r=".9" fill="currentColor"/>',
   gen: '<rect x="3" y="8" width="18" height="10" rx="2.4"/><path d="M7 8V5.2h10V8M7.5 18v2M16.5 18v2"/><path d="m12.6 10.6-2 3h3l-2 3" />',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2"/><rect x="13.5" y="5" width="4" height="14" rx="1.2"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.6V12l3 2"/>',
   cloud: '<path d="M7.2 18.2a4.4 4.4 0 0 1-.6-8.8 6 6 0 0 1 11.3 1.6 3.6 3.6 0 0 1-.9 7.2z"/>',
   download: '<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/>',
